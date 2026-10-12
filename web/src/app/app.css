@@ -1,0 +1,416 @@
+/* Screen layouts of the app shell (theme variables and shared controls: index.css). */
+
+/* ------------------------------------------------------------------- page */
+
+.fk-page {
+  position: relative; /* above the channel-check sandbox layer */
+  z-index: 1;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 4rem;
+}
+
+.fk-page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.fk-page__title {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.fk-page__back {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.fk-page__aside {
+  margin-left: auto;
+}
+
+.fk-section {
+  margin-bottom: 1.5rem;
+}
+
+.fk-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.fk-details {
+  margin-top: 1rem;
+}
+
+.fk-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
+.fk-pre {
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: var(--fk-bg);
+  font: 0.8rem/1.4 var(--fk-mono);
+}
+
+.fk-mono {
+  font-family: var(--fk-mono);
+  font-size: 0.85em;
+}
+
+.fk-ok {
+  color: var(--fk-ok);
+  font-weight: 600;
+}
+
+.fk-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------- home */
+
+.fk-home__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.fk-home__title {
+  margin: 0 0 0.25rem;
+  font-size: 3.4rem;
+  letter-spacing: -0.01em;
+}
+
+.fk-home__lead {
+  max-width: 46rem;
+  font-size: 1.15rem;
+  color: var(--fk-muted);
+}
+
+.fk-home__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.fk-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-height: 9rem;
+  padding: 1.4rem 1.5rem;
+  border: 2px solid var(--fk-border);
+  border-radius: var(--fk-radius);
+  background: var(--fk-surface);
+  color: var(--fk-text);
+  text-decoration: none;
+}
+
+.fk-tile:hover {
+  border-color: var(--fk-muted);
+}
+
+.fk-tile--primary {
+  border-color: var(--fk-accent);
+}
+
+.fk-tile__title {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.fk-tile__text {
+  color: var(--fk-muted);
+}
+
+.fk-home__dev {
+  font-size: 0.9rem;
+}
+
+/* ------------------------------------------------------------------ forms */
+
+.fk-form {
+  margin-bottom: 1.5rem;
+}
+
+.fk-row {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) 1fr;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.fk-row:last-of-type {
+  border-bottom: 0;
+}
+
+.fk-row > * {
+  justify-self: start; /* controls keep their natural width */
+}
+
+.fk-row__label {
+  font-weight: 600;
+}
+
+.fk-row__hint {
+  grid-column: 2;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.fk-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+
+.fk-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+
+.fk-grow {
+  flex: 1 1 18rem;
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.fk-btn--large {
+  min-height: 3.4rem;
+  padding: 0.6em 2em;
+  font-size: 1.25rem;
+}
+
+@media (max-width: 720px) {
+  .fk-row {
+    grid-template-columns: 1fr;
+  }
+
+  .fk-row__hint {
+    grid-column: 1;
+  }
+}
+
+/* ------------------------------------------------------ card calibration */
+
+.fk-cardcal__stage {
+  padding: 1rem 0;
+  overflow: hidden;
+}
+
+/* The outline: a card with a chip, drawn at the calibrated size. */
+.fk-cardcal__card {
+  position: relative;
+  border: 3px solid var(--fk-accent);
+  border-radius: 3.5% / 5.5%; /* ID-1 corner radius ≈ 3 mm */
+  background: rgba(76, 194, 255, 0.07);
+}
+
+.fk-cardcal__card[data-calibrated='true'] {
+  border-color: var(--fk-ok);
+  background: rgba(61, 220, 132, 0.07);
+}
+
+.fk-cardcal__chip {
+  position: absolute;
+  left: 11%;
+  top: 36%;
+  width: 14%;
+  height: 20%;
+  border: 2px solid var(--fk-muted);
+  border-radius: 12%;
+}
+
+.fk-cardcal__label {
+  position: absolute;
+  left: 11%;
+  bottom: 12%;
+  color: var(--fk-muted);
+  font-size: 0.85rem;
+}
+
+/* Drag handle along the right edge. */
+.fk-cardcal__handle {
+  position: absolute;
+  top: 0;
+  right: -14px;
+  bottom: 0;
+  width: 28px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.fk-cardcal__handle::after {
+  content: '';
+  position: absolute;
+  top: 35%;
+  bottom: 35%;
+  left: 11px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--fk-text);
+}
+
+.fk-cardcal__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.fk-cardcal__controls input[type='range'] {
+  flex: 1 1 16rem;
+}
+
+.fk-cardcal__readout {
+  margin-top: 0.75rem;
+}
+
+/* ------------------------------------------------------------ free typing */
+
+.fk-starting {
+  text-align: center;
+  padding-top: 15vh;
+}
+
+/* Status bar above the keyboard (outside every dwell target). */
+.fk-freebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--fk-border);
+  background: var(--fk-surface);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.fk-freebar__cond {
+  font-weight: 600;
+}
+
+.fk-freebar__last {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fk-muted);
+}
+
+.fk-freebar .fk-pill {
+  font-size: 0.8rem;
+}
+
+.fk-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fk-history__item {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--fk-border);
+}
+
+.fk-history__item p {
+  margin: 0;
+}
+
+.fk-history__text {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------- channel check */
+
+.fk-channel__status {
+  margin: 1rem 0 0.5rem;
+}
+
+.fk-channel__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1.25rem;
+  margin: 0.75rem 0;
+}
+
+.fk-channel__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  max-width: 24rem;
+}
+
+.fk-channel__report {
+  max-width: 34rem;
+  margin-top: 1rem;
+}
+
+.fk-channel__report caption {
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+/* Full-window layer behind the controls: faint targets at the calibration grid. */
+.fk-sandbox {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.fk-sandbox__target {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+}
+
+.fk-sandbox__target::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* The control card stays readable over the sandbox. */
+.fk-channel {
+  background: rgba(19, 23, 29, 0.92);
+}

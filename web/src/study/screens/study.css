@@ -1,0 +1,395 @@
+/*
+ * Study runner screens. Theme variables and shared controls come from index.css and app/app.css;
+ * the keyboard and the calibration overlays have their own stylesheets.
+ */
+
+/* ------------------------------------------------------------------ cards */
+
+/* Intro, setup and break cards: large type, centred, readable from the participant's chair. */
+.fk-study-card {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 8vh 2rem 4rem;
+  text-align: center;
+}
+
+.fk-study-card h1 {
+  font-size: clamp(2.2rem, 4vw, 3.6rem);
+}
+
+.fk-study-kicker {
+  margin-bottom: 0.4rem;
+  color: var(--fk-muted);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fk-study-lead {
+  font-size: clamp(1.25rem, 1.9vw, 1.7rem);
+  line-height: 1.45;
+}
+
+.fk-study-script {
+  max-width: 60rem;
+  margin: 0 auto 1rem;
+  font-size: 1.15rem;
+  text-align: left;
+}
+
+.fk-study-card .fk-notice {
+  display: inline-block;
+  text-align: left;
+}
+
+.fk-study-card .fk-btn--large {
+  margin-top: 1rem;
+}
+
+.fk-study-preview {
+  margin: 1.5rem auto 0;
+}
+
+.fk-study-timer {
+  margin: 1rem 0;
+  font-size: 4rem;
+  font-weight: 700;
+}
+
+/* -------------------------------------------------------- condition intro */
+
+.fk-condition {
+  display: flex;
+  justify-content: center;
+  gap: 4rem;
+  margin: 1.5rem 0 2rem;
+}
+
+.fk-condition__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.fk-condition__label {
+  color: var(--fk-muted);
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.fk-condition__value {
+  font-size: clamp(5rem, 12vw, 9rem);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.fk-condition__groups {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.fk-condition__groups li {
+  padding: 0.3em 0.8em;
+  border: 3px solid;
+  border-radius: 10px;
+  font-size: 1.4rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+/* Hands-free Continue: a dwell target (progress fills from the left), also clickable. */
+.fk-dwellbtn {
+  --progress: 0;
+  position: fixed;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid var(--fk-accent);
+  border-radius: var(--fk-radius);
+  background:
+    linear-gradient(to right, rgba(76, 194, 255, 0.35) calc(var(--progress) * 100%), transparent 0),
+    var(--fk-surface-2);
+  color: var(--fk-text);
+  font-size: 2rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fk-dwellbtn:disabled {
+  border-color: var(--fk-border);
+  color: var(--fk-muted);
+  cursor: default;
+}
+
+/* --------------------------------------------------------------- trial bar */
+
+.fk-trialbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--fk-border);
+  background: var(--fk-surface);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.fk-trialbar__practice {
+  padding: 0.1em 0.7em;
+  border-radius: 999px;
+  background: var(--fk-warn);
+  color: var(--fk-bg);
+  font-weight: 700;
+}
+
+.fk-trialbar__count {
+  font-weight: 700;
+}
+
+.fk-trialbar__alert {
+  padding: 0.1em 0.7em;
+  border-radius: 999px;
+  background: var(--fk-bad);
+  color: var(--fk-bg);
+  font-weight: 700;
+  cursor: help;
+}
+
+.fk-trialbar__cond {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fk-muted);
+}
+
+/* -------------------------------------------------------------------- TLX */
+
+.fk-tlx {
+  max-width: 900px;
+}
+
+.fk-tlx__scale {
+  margin: 0 0 1.4rem;
+  padding: 0.9rem 1.2rem 0.6rem;
+  border: 1px solid var(--fk-border);
+  border-radius: var(--fk-radius);
+  background: var(--fk-surface);
+}
+
+.fk-tlx__scale[data-rated='true'] {
+  border-color: var(--fk-accent);
+}
+
+.fk-tlx__title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.fk-tlx__question {
+  margin: 0.15rem 0 0.6rem;
+  color: var(--fk-muted);
+}
+
+/*
+ * The NASA-TLX line: a horizontal line with 21 ticks (20 intervals), the middle one longer; no
+ * numbers. The native range appearance is removed: Chrome would otherwise draw its own track over
+ * the ticks, filled in the accent colour up to the value, i.e. to the middle of every scale that has
+ * not been rated yet. The rating is a vertical mark (the thumb). A thumb of width W is centred
+ * at W/2 + value·(width − W), so the ticks span the same range.
+ */
+.fk-tlx__slider {
+  --fk-tlx-thumb: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 2.6rem;
+  margin: 0;
+  background:
+    linear-gradient(var(--fk-text), var(--fk-text)) 50% 0 / 2px 100% no-repeat,
+    repeating-linear-gradient(to right, var(--fk-muted) 0 2px, transparent 2px calc((100% - 2px) / 20))
+      calc(var(--fk-tlx-thumb) / 2 - 1px) 50% / calc(100% - var(--fk-tlx-thumb) + 2px) 50% no-repeat,
+    linear-gradient(var(--fk-muted), var(--fk-muted)) 0 50% / 100% 2px no-repeat;
+  cursor: pointer;
+}
+
+.fk-tlx__slider:focus-visible {
+  outline: 2px solid var(--fk-accent);
+  outline-offset: 4px;
+}
+
+.fk-tlx__slider::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+}
+
+.fk-tlx__slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--fk-tlx-thumb);
+  height: 100%;
+  border: 0;
+  border-radius: 2px;
+  background: var(--fk-accent);
+}
+
+.fk-tlx__slider::-moz-range-track {
+  height: 100%;
+  background: transparent;
+}
+
+.fk-tlx__slider::-moz-range-progress {
+  background: transparent;
+}
+
+.fk-tlx__slider::-moz-range-thumb {
+  width: var(--fk-tlx-thumb);
+  height: 100%;
+  border: 0;
+  border-radius: 2px;
+  background: var(--fk-accent);
+}
+
+/* No mark until the scale has been rated, so no default position suggests an answer. */
+.fk-tlx__scale[data-rated='false'] .fk-tlx__slider::-webkit-slider-thumb {
+  opacity: 0;
+}
+
+.fk-tlx__scale[data-rated='false'] .fk-tlx__slider::-moz-range-thumb {
+  opacity: 0;
+}
+
+.fk-tlx__anchors {
+  display: flex;
+  justify-content: space-between;
+  color: var(--fk-muted);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.fk-tlx__actions {
+  margin-top: 0.5rem;
+}
+
+/* ------------------------------------------------------------- pause menu */
+
+/* Above everything, including the calibration overlay. */
+.fk-pause {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 6, 8, 0.72);
+}
+
+.fk-pause__card {
+  width: min(640px, 92vw);
+  padding: 1.75rem 2rem;
+  border: 1px solid var(--fk-border);
+  border-radius: var(--fk-radius);
+  background: var(--fk-surface);
+  color: var(--fk-text);
+}
+
+.fk-pause__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.75rem;
+}
+
+.fk-pause__hint {
+  font-size: 0.9rem;
+}
+
+/* ---------------------------------------------------------- upload badge */
+
+.fk-uploadbadge {
+  position: fixed;
+  top: 6px;
+  right: 8px;
+  z-index: 2147483500;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--fk-bad);
+  color: var(--fk-bg);
+  font-size: 0.85rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ setup */
+
+.fk-setup__error {
+  color: var(--fk-bad);
+}
+
+.fk-setup__warn {
+  color: var(--fk-warn);
+}
+
+.fk-setup__override {
+  margin-top: 0.5rem;
+}
+
+.fk-setup__data {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.fk-setup__data li[data-ok='false'] {
+  color: var(--fk-warn);
+}
+
+.fk-setup__options {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.fk-setup__channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.25rem 0 0;
+  padding: 0.4rem 0.8rem 0.6rem;
+  border: 1px solid var(--fk-border);
+  border-radius: 8px;
+}
+
+.fk-setup__plan {
+  max-height: 26rem;
+}
+
+.fk-setup__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.fk-setup__start p {
+  margin: 0;
+}
+
+/* --------------------------------------------------------------- summary */
+
+.fk-summary .fk-table {
+  margin-bottom: 1.5rem;
+}

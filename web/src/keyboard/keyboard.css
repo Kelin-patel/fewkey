@@ -1,0 +1,280 @@
+/*
+ * FewKey keyboard: dark, high-contrast theme. Key positions come from the geometry module (inline
+ * left/top/width/height); font sizes come from CSS variables set by KeyboardView / TextPanel
+ * (computed in display.ts), so everything scales with the viewport. Dwell feedback is driven per frame through `--progress`
+ * and `data-dwell` (idle | lock | active) without React re-renders.
+ */
+
+.fk-keyboard {
+  --fk-bg: #0b0d10;
+  --fk-key-bg: #1a1e25;
+  --fk-key-border: #3b4350;
+  --fk-text: #f4f6f8;
+  --fk-muted: #9aa3ad;
+  --fk-outline: #ffffff;
+  --fk-error: #ff6b6b;
+  --fk-panel-bg: #12151a;
+
+  position: fixed;
+  overflow: hidden;
+  background: var(--fk-bg);
+  color: var(--fk-text);
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ------------------------------------------------------------------ keys */
+
+.fk-key {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: var(--fk-key-bg);
+  border: 2px solid var(--fk-key-border);
+  overflow: hidden;
+  outline: 0 solid transparent;
+  outline-offset: 3px;
+}
+
+/* Group accent: a straight bar along the top edge, clipped by the key's rounded corners. */
+.fk-key--letter::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+  background: var(--accent);
+}
+
+/* Dwell fill rising from the bottom. */
+.fk-key__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--progress, 0));
+  background: rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+
+.fk-key--letter .fk-key__fill {
+  background: color-mix(in srgb, var(--accent) 48%, transparent);
+}
+
+/* Progress remembered on a key the pointer just left (resumable for resumeTtlMs) is shown faded. */
+.fk-key[data-dwell='idle'] .fk-key__fill,
+.fk-key[data-dwell='lock'] .fk-key__fill {
+  opacity: 0.45;
+}
+
+/* Lock-on: dashed outline; dwelling: solid outline. */
+.fk-key[data-dwell='lock'] {
+  outline: 4px dashed rgba(255, 255, 255, 0.75);
+}
+
+.fk-key[data-dwell='active'] {
+  outline: 5px solid var(--fk-outline);
+  border-color: var(--fk-outline);
+}
+
+.fk-key__flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fk-key__label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.fk-key--letter .fk-key__label {
+  font-size: var(--fk-letter-font);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.fk-key--control .fk-key__label {
+  flex-direction: column;
+  gap: 0.12em;
+  font-size: var(--fk-control-font);
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.fk-key__icon {
+  font-size: 1.15em;
+  font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', system-ui, sans-serif;
+}
+
+.fk-key__sub {
+  min-height: 1em;
+  font-size: var(--fk-control-sub-font);
+  font-weight: 500;
+  color: var(--fk-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.fk-key--done {
+  border-color: #4f7a5b;
+}
+
+/* Controls that would currently do nothing stay dwellable but recede. */
+.fk-key--control[data-available='false'] .fk-key__label {
+  opacity: 0.35;
+}
+
+.fk-key--control[data-available='false'] {
+  border-style: dashed;
+}
+
+/* ------------------------------------------------------------ text panel */
+
+.fk-text {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15em;
+  padding: 0 0.8em;
+  border-radius: 10px;
+  background: var(--fk-panel-bg);
+  border: 1px solid #262b33;
+  overflow: hidden;
+}
+
+.fk-text__phrase {
+  font-size: var(--fk-phrase-font);
+  color: #c9d1d9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.15;
+}
+
+/*
+ * Typed line: left-aligned while it fits; once it overflows, the end (with the caret) stays
+ * visible. With justify-content: flex-end the spacer absorbs the free space when the text is
+ * short, and the non-shrinking line overflows to the left when it is long.
+ */
+.fk-text__typed {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  font-size: var(--fk-typed-font);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.fk-text__line {
+  flex: 0 0 auto;
+  white-space: pre;
+}
+
+.fk-text__spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fk-word--cand {
+  text-decoration: underline;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.15em;
+  color: #ffffff;
+}
+
+.fk-word--stem {
+  color: var(--fk-muted);
+  font-style: italic;
+  font-weight: 500;
+}
+
+.fk-word--pending {
+  opacity: 0.7;
+}
+
+.fk-word--invalid .fk-word__q {
+  color: var(--fk-error);
+  font-weight: 800;
+  margin-right: 0.12em;
+}
+
+.fk-glyph {
+  display: inline-block;
+  margin: 0 0.06em;
+  padding: 0 0.18em;
+  border-radius: 0.2em;
+  font-size: var(--fk-glyph-font);
+  vertical-align: 0.18em;
+  color: var(--accent-ink, #000000);
+  background: var(--accent);
+}
+
+.fk-word--invalid {
+  padding-bottom: 0.06em;
+  border-bottom: 0.08em solid var(--fk-error);
+}
+
+.fk-caret {
+  display: inline-block;
+  width: 0.08em;
+  height: 1em;
+  margin-left: 0.04em;
+  vertical-align: -0.12em;
+  background: #ffffff;
+  animation: fk-blink 1.06s steps(1, end) infinite;
+}
+
+@keyframes fk-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.fk-text__nbest {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7em;
+  min-height: 1.2em;
+  font-size: var(--fk-nbest-font);
+  color: var(--fk-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  line-height: 1.2;
+}
+
+.fk-nbest__item--sel {
+  color: #0b0d10;
+  background: #f4f6f8;
+  border-radius: 0.2em;
+  padding: 0 0.25em;
+  font-weight: 700;
+}
+
+.fk-text__badge {
+  margin-left: auto;
+  font-size: 0.75em;
+  color: #0b0d10;
+  background: #f0c000;
+  border-radius: 0.3em;
+  padding: 0 0.4em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fk-caret {
+    animation: none;
+  }
+}

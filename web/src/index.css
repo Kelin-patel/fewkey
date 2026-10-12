@@ -1,0 +1,284 @@
+/*
+ * FewKey global theme: dark, high contrast, large type. Colours are CSS variables on :root;
+ * keyboard/keyboard.css and input/calibration/calibration.css scope their own variables to their
+ * roots and keep working on top of this. Screen layouts live in app/app.css.
+ */
+
+:root {
+  --fk-bg: #0b0d10;
+  --fk-surface: #13171d;
+  --fk-surface-2: #1a1e25;
+  --fk-border: #3b4350;
+  --fk-text: #f4f6f8;
+  --fk-muted: #a9b1bb;
+  --fk-accent: #4cc2ff;
+  --fk-accent-ink: #04121b;
+  --fk-ok: #3ddc84;
+  --fk-warn: #f0c000;
+  --fk-bad: #ff6b6b;
+  --fk-focus: #ffd400;
+  --fk-radius: 12px;
+  --fk-font: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --fk-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  color-scheme: dark;
+  font-family: var(--fk-font);
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--fk-text);
+  background: var(--fk-bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--fk-bg);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 0.5em;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 2.4rem;
+}
+
+h2 {
+  font-size: 1.5rem;
+}
+
+h3 {
+  font-size: 1.15rem;
+}
+
+p {
+  margin: 0 0 0.75em;
+}
+
+a {
+  color: var(--fk-accent);
+}
+
+code,
+kbd {
+  font-family: var(--fk-mono);
+  font-size: 0.9em;
+}
+
+kbd {
+  padding: 0 0.35em;
+  border: 1px solid var(--fk-border);
+  border-radius: 4px;
+}
+
+/* Visible keyboard focus everywhere (mouse clicks do not show it). */
+:focus-visible {
+  outline: 3px solid var(--fk-focus);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- controls */
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.fk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  min-height: 2.5rem;
+  padding: 0.45em 1.1em;
+  border: 1px solid var(--fk-border);
+  border-radius: 10px;
+  background: var(--fk-surface-2);
+  color: var(--fk-text);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.fk-btn:hover:not(:disabled) {
+  border-color: var(--fk-muted);
+}
+
+.fk-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fk-btn--primary {
+  border-color: var(--fk-accent);
+  background: var(--fk-accent);
+  color: var(--fk-accent-ink);
+}
+
+.fk-btn--danger {
+  border-color: var(--fk-bad);
+  color: var(--fk-bad);
+}
+
+.fk-btn--small {
+  min-height: 2rem;
+  padding: 0.2em 0.7em;
+  font-size: 0.85rem;
+}
+
+input[type='number'],
+input[type='text'],
+select {
+  min-height: 2.4rem;
+  padding: 0.3em 0.6em;
+  border: 1px solid var(--fk-border);
+  border-radius: 8px;
+  background: var(--fk-bg);
+}
+
+input[type='number'] {
+  width: 7em;
+  font-variant-numeric: tabular-nums;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: 1.2em;
+  height: 1.2em;
+  accent-color: var(--fk-accent);
+}
+
+input[type='range'] {
+  accent-color: var(--fk-accent);
+}
+
+/* Segmented choice: a row of radio-like buttons with aria-pressed. */
+.fk-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--fk-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.fk-segmented > button {
+  min-width: 3.2em;
+  min-height: 2.5rem;
+  padding: 0.3em 0.9em;
+  border: 0;
+  border-right: 1px solid var(--fk-border);
+  background: var(--fk-surface-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fk-segmented > button:last-child {
+  border-right: 0;
+}
+
+.fk-segmented > button[aria-pressed='true'] {
+  background: var(--fk-text);
+  color: var(--fk-bg);
+}
+
+/* --------------------------------------------------------------- surfaces */
+
+.fk-card {
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--fk-border);
+  border-radius: var(--fk-radius);
+  background: var(--fk-surface);
+}
+
+.fk-muted {
+  color: var(--fk-muted);
+}
+
+.fk-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.fk-notice {
+  padding: 0.75em 1em;
+  border: 1px solid var(--fk-warn);
+  border-left-width: 6px;
+  border-radius: 8px;
+  background: rgba(240, 192, 0, 0.08);
+}
+
+.fk-notice--error {
+  border-color: var(--fk-bad);
+  background: rgba(255, 107, 107, 0.08);
+}
+
+/* Status pill: data-state = ok | loading | checking | down. */
+.fk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.25em 0.9em;
+  border: 1px solid var(--fk-border);
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.fk-pill::before {
+  content: '';
+  width: 0.65em;
+  height: 0.65em;
+  border-radius: 50%;
+  background: var(--fk-muted);
+}
+
+.fk-pill[data-state='ok']::before {
+  background: var(--fk-ok);
+}
+
+.fk-pill[data-state='loading']::before {
+  background: var(--fk-warn);
+}
+
+.fk-pill[data-state='down']::before {
+  background: var(--fk-bad);
+}
+
+.fk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.fk-table th,
+.fk-table td {
+  padding: 0.4em 0.75em;
+  border-bottom: 1px solid var(--fk-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.fk-table th {
+  color: var(--fk-muted);
+  font-weight: 600;
+}
+
+.fk-table td.fk-tabular,
+.fk-table th.fk-tabular {
+  text-align: right;
+}

@@ -1,0 +1,26 @@
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Data: raw downloads and participant logs are not committed
+data/raw/
+data/logs/
+analysis/out/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Copied from node_modules by web/scripts/copy-assets.mjs
+web/public/mediapipe/

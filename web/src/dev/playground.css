@@ -1,0 +1,94 @@
+.fk-playground {
+  position: fixed;
+  inset: 0;
+  background: #0b0d10;
+  color: #e6e9ee;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.fk-toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 16px;
+  font-size: 14px;
+  background: #161a20;
+  border-bottom: 1px solid #2a3039;
+  white-space: nowrap;
+  overflow: hidden;
+  z-index: 10;
+}
+
+.fk-toolbar__home {
+  color: #4cc2ff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.fk-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fk-toolbar select,
+.fk-toolbar button {
+  font: inherit;
+  color: inherit;
+  background: #232933;
+  border: 1px solid #3b4350;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+.fk-toolbar button:hover {
+  background: #2d3440;
+}
+
+.fk-seg {
+  display: inline-flex;
+}
+
+.fk-seg button {
+  border-radius: 0;
+  min-width: 30px;
+}
+
+.fk-seg button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.fk-seg button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.fk-seg button[aria-pressed='true'] {
+  background: #e6e9ee;
+  color: #0b0d10;
+  font-weight: 700;
+}
+
+.fk-num {
+  font-variant-numeric: tabular-nums;
+  color: #9aa3ad;
+}
+
+.fk-toolbar__log {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: #9aa3ad;
+}
+
+.fk-toolbar__done {
+  margin-right: 12px;
+  color: #7ee2a8;
+}
