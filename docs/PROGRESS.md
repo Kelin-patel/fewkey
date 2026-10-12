@@ -1,18 +1,61 @@
-# FewKey build: progress and handoff
+# FewKey: status and remaining work
 
-_Last updated 2026-10-05. To resume, open `C:\Users\KP\Desktop\HCI` and continue from this file._
+_Last updated 2026-10-11._
 
 ## Status
 
-| Phase | State |
+The software is complete. Everything that can be checked without a participant at a webcam has been checked.
+
+| Part | State |
 |---|---|
 | Research: 5 reports in `docs/research/` | done |
-| Architecture and contracts: `docs/ARCHITECTURE.md`, `web/src/core/types.ts` | done |
-| Scaffold: Vite + React + TS (`web/`), uv server (`server/`), git, data in `data/raw/`, gaze/head model assets | done |
-| Wave 1: build + review of 5 modules (input 112 tests, dwell+keyboard 151, decoder 80, server 81 pytest, study-core 111); offline LLM simulation done | done |
-| **Wave 2**: app shell + TypingSurface (start gate, autopilot), study runner + screens, UI review, E2E browser test; analysis pipeline finish + review | **running** |
-| Wave 3: end-to-end verification in the browser (mouse), offline simulation with the LLM, adversarial review, docs | todo |
-| User check at the webcam: head and gaze calibration feel, 1€ tuning, dwell time pilot | todo (needs the user) |
+| Architecture and contracts: `docs/ARCHITECTURE.md` (§12 is the final state), `web/src/core/types.ts` | done |
+| Web app: mouse, head and gaze sources, dwell engine, keyboard, n-gram and LLM decoders, free typing, channel check, settings, data page | done |
+| Study harness: counterbalanced plan, calibration and validation, Start-target drift correction, trials, RTLX, pause menu and automatic pauses, logging and uploads, test options | done |
+| LLM server: packed scoring, log storage, benchmark (SmolLM2-1.7B chosen) | done |
+| Offline decoder simulation and ambiguity metrics | done |
+| Analysis: log loading, metric cross-check, exclusion rules, LMMs, entry-rate model, pointing model, plots, synthetic data | done |
+| End-to-end test: logs, analysis and a live browser run with the mouse (`docs/E2E_TEST_REPORT.md`) | done |
+| Release review: clean-clone install, tests and build; docs checked against the code | done |
+| Webcam pilot, tuning, IRB check, recruiting, data collection, report | **to do (the user)** |
+
+Test suites on a clean clone: web 646 vitest tests (67 files) plus `npm run typecheck` and `oxlint`; server 81
+pytest tests; analysis 59 pytest tests (one is skipped until `npm run ambiguity` has been run).
+
+## What remains (in order)
+
+1. **Commit** the working tree. The last finishing changes (Esc keyboard lock, head calibration range check,
+   analysis exclusion rules, docs) are not committed yet.
+2. **IRB.** Ask the course instructor whether a class project at Stony Brook needs IRB review or an exemption.
+   Prepare the consent form from STUDY_PROTOCOL §6, including the MediaPipe telemetry note.
+3. **Webcam pilot.** Follow the checklist in STUDY_PROTOCOL §9 ("How to run a pilot session"). The items only a
+   person at a webcam can check are listed in `docs/E2E_TEST_REPORT.md` §6:
+   - head and gaze calibration and validation accuracy, drift correction, real tracking loss and the automatic
+     pauses, and recalibration during a trial;
+   - GPU sharing between MediaPipe/WebGL and the LLM server (decode latency, no fallbacks);
+   - Esc and fullscreen in a normal Chrome window: Esc opens the pause menu, holding Esc leaves fullscreen with
+     one pause, and `F` returns to fullscreen.
+4. **Tuning.** Adjust the 1€ parameters (`web/src/input/headPointer.ts`, `web/src/input/gaze/gazePointer.ts`) and
+   the dwell time (`DEFAULT_PROTOCOL.dwellMsByChannel` in `web/src/study/protocol.ts`, 800 ms now) from the pilot,
+   then freeze them and record the values.
+5. **Recruiting.** N = 12, so that each of the 6 channel orders is used twice. Each participant does 2 sessions,
+   1–7 days apart, of about 90 minutes each.
+6. **Data collection** as in STUDY_PROTOCOL §4. Back up `data/logs/` after every session.
+7. **Analysis:** `cd analysis && uv run python -m fewkey_analysis report --logs ../data/logs --out out/report`, plus
+   the robustness run (`--include paused decoder_fallback --out out/robust`). Optionally confirm with ART in R.
+8. **Report writing.** The offline results below, the study results from `out/report/report.md`, and the frozen
+   settings.
+
+### Known behaviour, not changed
+
+- **End session during a trial** leaves that trial without `trial_end` or upload. The analysis rebuilds it from
+  the session log as not completed. *Skip phrase* and *Skip block* do close the trial.
+- **RTLX after a skipped cell.** In the reduced test protocol, a cell whose only trial was skipped still asks for
+  RTLX.
+- **The condition intro** shows the protocol dwell even when an autopilot dwell is set (test mode only).
+- **Development mode only:** free typing logs `trial_start` twice per text (React StrictMode).
+- **Experimenter "⚠ n" badge.** The fallback badge in the trial bar has a hover tooltip that names the LLM. With
+  the mouse channel a participant could hover it, but only after a fallback, and that trial is excluded anyway.
 
 ## Key decisions (see ARCHITECTURE.md for detail)
 
@@ -28,19 +71,23 @@ _Last updated 2026-10-05. To resume, open `C:\Users\KP\Desktop\HCI` and continue
   - lock-on 150 ms, dwell 800 ms (all channels), resume TTL 600 ms, hysteresis about 0.75°, refractory 300 ms;
   - repeat-on-stay, because 18–31% of consecutive letters share a key.
 - **Decoders:** the same trie candidates for both. The n-gram is a bigram with stupid backoff. The LLM decoder
-  rescores the top-200 by log P(word, then end of word | context) on a local GPU server, with a cache and prefetch
-  of the next key.
+  rescores the top 200 by log P(word, then end of word | context) on a local GPU server, with a cache and prefetch
+  of the next key. After 2 s without scores it falls back to the n-gram ranking, and the analysis excludes that
+  LLM trial.
 - **Server:** FastAPI on 127.0.0.1:8765, with all routes under `/api`; Vite proxies `/api`. Torch 2.14.1 comes from
-  the cu130 index. The default model is picked by benchmark (SmolLM2-1.7B vs Qwen3-1.7B-Base vs SmolLM2-360M).
+  the cu130 index. The default model is SmolLM2-1.7B (bf16, format `prime-cap`), chosen by benchmark against
+  Qwen3-1.7B-Base and SmolLM2-360M (`server/BENCHMARK.md`).
 - **Gaze:** WebEyeTrack 0.0.2 runs in our own module worker with an importScripts shim. The library's Kalman filter
   is disabled and a 1€ filter runs on the main thread. 9-point calibration uses one `adapt()` call. Needs internet
   (MediaPipe wasm comes from a CDN).
 - **Head:** MediaPipe tasks-vision 1.0.1, self-hosted. Yaw and pitch come from the transformation matrix. Absolute
-  affine mapping, 9-point least-squares calibration.
+  affine mapping, 9-point least-squares calibration, which fails if the head barely moved (eyes-only pointing).
 - **Study:**
   - 3 channels × 3 K × 2 decoders × 2 sessions;
   - Williams counterbalancing; session 2 mirrors session 1;
-  - per cell, 1 practice + 2 test phrases; RTLX per cell.
+  - per cell, 1 practice + 2 test phrases; RTLX per cell;
+  - the exclusion rules are fixed in advance (STUDY_PROTOCOL §7), including trials with a pause and LLM trials
+    with a decoder fallback.
 
 ## Notes
 
@@ -48,7 +95,7 @@ _Last updated 2026-10-05. To resume, open `C:\Users\KP\Desktop\HCI` and continue
   because there is no untrusted input.
 - MediaPipe tasks-vision sends usage telemetry to Google. Mention this in the consent form (see STUDY_PROTOCOL.md).
 
-## Results so far
+## Offline results
 
 The offline decoder simulation uses oracle keys and the 478 eligible MacKenzie phrases, written to `analysis/out/offline_sim.csv`:
 

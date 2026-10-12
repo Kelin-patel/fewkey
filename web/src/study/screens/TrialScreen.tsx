@@ -47,7 +47,7 @@ export function TrialScreen({ run, step, pos, paused, progress }: StepScreenProp
           <span
             className="fk-trialbar__alert fk-tabular"
             role="status"
-            title={`${fallbacks.count} LLM ${fallbacks.count === 1 ? 'decode' : 'decodes'} in this phrase fell back to n-gram ranking${fallbacks.lastError ? ` (${fallbacks.lastError})` : ''}. Check the LLM server.`}
+            title={`${fallbacks.count} ${fallbacks.count === 1 ? 'decode' : 'decodes'} in this phrase used the backup ranking. Check the decoder server.`}
           >
             ⚠ {fallbacks.count}
           </span>

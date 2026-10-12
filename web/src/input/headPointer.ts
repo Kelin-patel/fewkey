@@ -11,7 +11,8 @@
  *    sign moves the cursor left; this holds because MediaPipe receives unmirrored frames.
  *  - Calibration: least-squares fit of the six coefficients to the per-point MEDIAN raw yaw and
  *    pitch (first 700 ms of each point discarded), which also absorbs sign, gain, axis coupling
- *    and camera offset.
+ *    and camera offset. It fails when those medians span less than MIN_YAW_RANGE_DEG of yaw or
+ *    MIN_PITCH_RANGE_DEG of pitch: the participant followed the dots with the eyes only.
  *  - Face missing for > faceLostMs: valid:false, position held; the filter restarts on recovery.
  *    Shorter dropouts are bridged with the held position.
  */
@@ -31,6 +32,22 @@ import {
 } from './calibrationMath.ts';
 import type { HeadPose } from './headPose.ts';
 import { OneEuroFilter, type OneEuroParams } from './oneEuro.ts';
+
+/**
+ * Minimum spread (max − min, in degrees) of the per-point median yaw and pitch over the usable
+ * calibration points; below it the calibration fails.
+ *
+ * The default mapping puts the whole viewport at 32° of yaw × 19° of pitch, so pointing the nose
+ * at the 10–90 % calibration grid should span about 0.8 × 32 ≈ 25° of yaw and 0.8 × 19 ≈ 15° of
+ * pitch. 3° and 2° are about 12 % of that: a smaller spread is not a head movement but a
+ * participant following the dots with the eyes only. Fitting it anyway gives a near-degenerate
+ * map with huge gains (1280 px over 3° ≈ 430 px/° against the default 50 px/°), so even the
+ * ~0.1° of pose jitter left after the 1€ filter (docs/research/mediapipe-head.md, simulated with
+ * an assumed 0.3° raw noise) becomes ~40 px of cursor jitter.
+ */
+export const MIN_YAW_RANGE_DEG = 3;
+/** See MIN_YAW_RANGE_DEG. */
+export const MIN_PITCH_RANGE_DEG = 2;
 
 export interface HeadPointerConfig {
   /** 1€ parameters for yaw and pitch, in degrees and Hz. */
@@ -55,6 +72,11 @@ export interface HeadPointerConfig {
   minPointSamples: number;
   /** Calibration fails with fewer usable points than this. */
   minCalibPoints: number;
+  /**
+   * Calibration fails when the per-point median yaw / pitch of the usable points spans less than
+   * this (deg). Defaults: MIN_YAW_RANGE_DEG, MIN_PITCH_RANGE_DEG.
+   */
+  minCalibRangeDeg: { yaw: number; pitch: number };
 }
 
 export const DEFAULT_HEAD_POINTER_CONFIG: HeadPointerConfig = {
@@ -66,9 +88,23 @@ export const DEFAULT_HEAD_POINTER_CONFIG: HeadPointerConfig = {
   calibDiscardMs: CALIBRATION_TIMING.head.settleMs,
   minPointSamples: MIN_POINT_SAMPLES,
   minCalibPoints: 5,
+  minCalibRangeDeg: { yaw: MIN_YAW_RANGE_DEG, pitch: MIN_PITCH_RANGE_DEG },
 };
 
 export type NeutralSource = 'none' | 'auto' | 'recenter';
+
+/** max − min; NaN for an empty input. */
+function spread(values: readonly number[]): number {
+  return values.length === 0 ? NaN : Math.max(...values) - Math.min(...values);
+}
+
+/**
+ * One decimal, rounded down, so a failing spread never reads as the minimum (2.96 → "2.9", not
+ * "3.0"). The 1e-6 absorbs float error such as 1.2 being stored as 1.1999999999999997.
+ */
+function floor1(v: number): string {
+  return (Math.floor(v * 10 + 1e-6) / 10).toFixed(1);
+}
 
 /** Latest measured pose plus filter state, for setup/preview UIs. */
 export interface HeadPoseSnapshot {
@@ -283,10 +319,31 @@ export class HeadPointer {
       };
     }
     const fit = fitAffine(usable.map((a) => ({ u: a.yawDeg, v: a.pitchDeg, x: a.target.x, y: a.target.y })));
+    const ranges = {
+      poseRangeDeg: { yaw: spread(usable.map((a) => a.yawDeg)), pitch: spread(usable.map((a) => a.pitchDeg)) },
+      minPoseRangeDeg: { ...c.minCalibRangeDeg },
+    };
     if (!fit) {
       return {
         ok: false,
-        summary: { ...base, points, reason: 'the head poses did not vary along both axes (degenerate fit)' },
+        summary: { ...base, ...ranges, points, reason: 'the head poses did not vary along both axes (degenerate fit)' },
+      };
+    }
+    // Eyes-only pointing: the fit exists but is near-degenerate, with huge gains (MIN_YAW_RANGE_DEG).
+    const { poseRangeDeg: got, minPoseRangeDeg: min } = ranges;
+    const tooSmall: string[] = [];
+    if (!(got.yaw >= min.yaw)) tooSmall.push(`yaw range ${floor1(got.yaw)}°, minimum ${min.yaw}°`);
+    if (!(got.pitch >= min.pitch)) tooSmall.push(`pitch range ${floor1(got.pitch)}°, minimum ${min.pitch}°`);
+    if (tooSmall.length > 0) {
+      return {
+        ok: false,
+        summary: {
+          ...base,
+          ...ranges,
+          points,
+          // Shown after "Calibration failed: " (study setup, channel check, free typing).
+          reason: `head barely moved (${tooSmall.join('; ')}). Point at each dot with your nose, not just your eyes`,
+        },
       };
     }
     const { a, b } = fit.coeffs;
@@ -297,6 +354,7 @@ export class HeadPointer {
       ok: true,
       summary: {
         ...base,
+        ...ranges,
         coefficients: { a: [...a], b: [...b] },
         rmsResidualPx: fit.rmsResidual,
         points: points.map((p, i) => ({ ...p, residualPx: fit.residuals[i] })),

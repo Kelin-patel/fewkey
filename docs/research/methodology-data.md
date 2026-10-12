@@ -2,7 +2,7 @@
 
 Everything here was checked against primary sources or by downloading and analysing the files myself, unless it is marked **UNVERIFIED** or **(secondary)**. "Secondary" means I read the number in a later paper that cites the original, not in the original itself.
 
-- Scratch root: `<scratch>` (written as `<S>` below).
+- Scratch root: `<research scratchpad, not included in the repo>` (written as `<S>` below).
 - Data I downloaded is in `<S>/data/`.
 - Scripts I wrote and ran are in `<S>/analysis/`.
 
@@ -559,7 +559,7 @@ My formulation, built from the sources above:
 
 ## Files produced
 
-All under `<scratch>/`.
+All under `<research scratchpad, not included in the repo>/`.
 
 **Data:**
 - `data/ps/phrases2.txt` (canonical, from the zip)

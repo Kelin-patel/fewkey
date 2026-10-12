@@ -9,11 +9,12 @@ exactly the server's format, so the whole pipeline can be run and tested before 
 ```
 cd analysis
 uv sync                                         # once
-uv run pytest                                   # about 1 minute
+uv run pytest                                   # about 1 minute (one test skips until out/ambiguity.csv exists)
 
 uv run python -m fewkey_analysis synth          # 12 synthetic participants -> out/synth_logs/
 uv run python -m fewkey_analysis report --logs out/synth_logs
 uv run python -m fewkey_analysis report         # real data: ../data/logs -> out/report.md
+uv run python -m fewkey_analysis report --include paused decoder_fallback --out out/robust   # robustness run
 uv run python -m fewkey_analysis pointing       # theoretical sweet spot -> out/pointing.md
 uv run python -m fewkey_analysis offline        # offline decoder tables -> out/offline.md
 ```
@@ -31,7 +32,7 @@ the values recorded in `offline.py`, and the sections that need the files say so
 | `out/report.md` | The study report: data inventory, metric cross-check, exclusions, entry rate, errors, selections and decoder, RTLX, speed–accuracy and learning, entry-rate model, theoretical sweet spot, offline decoders |
 | `out/pointing.md`, `out/offline.md` | The `pointing` and `offline` commands on their own |
 | `out/tables/trials.csv` | One row per trial with every metric, condition, covariate and exclusion flag (input of `R/art.R`) |
-| `out/tables/*.csv` | Every table of the report: `descriptives`, `models`, `model_terms`, `keys_contrasts`, `emmeans`, `crosscheck(_mismatches)`, `exclusions`, `participants`, `sessions`, `files`, `tlx`, `validations`, `entry_model_*`, `sweet_spot`, `pointing_*`, `offline_summary`, `ambiguity_summary`, `learning_power_law` |
+| `out/tables/*.csv` | Every table of the report: `descriptives(_by_session)`, `models`, `model_terms`, `keys_contrasts`, `emmeans`, `crosscheck(_mismatches)`, `exclusions`, `participants`, `sessions`, `files`, `tlx(_descriptives)`, `validations`, `entry_model_*`, `sweet_spot`, `pointing_*`, `offline_summary`, `ambiguity_summary`, `learning_power_law` |
 | `out/figures/*.png`, `*.svg` | WPM, errors, RTLX, speed–accuracy, learning, model fit, pointing sweet spot, offline top-1 |
 
 `out/` is not committed (`.gitignore`).
@@ -95,19 +96,38 @@ Two derived measures are added: `repeatSelections` (repeat-on-stay selections) a
 
 ## Exclusions (STUDY_PROTOCOL §7)
 
-Nothing is dropped silently. Every trial keeps a row in `trials.csv` with `exclusionReason`, the
-first of:
+Nothing is dropped silently. The rules are one structure, `load.EXCLUSION_RULES` (reason, what it
+tests, whether it can be waived), applied in order by `load.mark_exclusions`. Every trial keeps a row
+in `trials.csv` with `exclusionReason` (the first rule that applies), `included`, and
+`exclusionFlags` (every rule that applies, `; `-separated). The rules, in order:
 
 1. `test mode`: the session ran in test or autopilot mode;
 2. `practice`: practice and warm-up phrases;
 3. `skipped`: the experimenter skipped the phrase (`skip_trial` in the trial);
-4. `recalibrated`: a `recalibrate` (or `calibration` / `validation`) inside the trial. The runner
-   aborts such an attempt without `trial_end` and repeats the trial; the aborted attempt is kept as a
-   row of its own (`source` = `aborted attempt`, `trial_id` suffix `|a1`) and the complete repeat
-   (`attempt` = 2) is analysed;
+4. `recalibrated`: the attempt was interrupted by a recalibration (a `recalibrate`, or `calibration` /
+   `validation`, inside the trial). The runner aborts that attempt without `trial_end` and re-runs
+   the same phrase as `trial_start.attempt` 2 (3, …). The interrupted attempt is kept as a row of its
+   own (`source` = `aborted attempt`, `trial_id` suffix `|a<attempt>`); the re-run is an ordinary
+   trial and **counts** (`attempt` ≥ 2 in `trials.csv`). Without a logged `attempt` (older logs) the
+   number comes from the order of the trial's starts in the session log;
 5. `incomplete`: no `done` event (the trial was never finished);
-6. `tracking loss > 30%`: `trackingLostMs / (1000 · durationS) > 0.3`;
-7. `no entry`: WPM is 0 (fewer than two selections or one character).
+6. `paused`: the trial's window (`trial_start` … `trial_end`) contains a `pause` event, whatever its
+   reason (experimenter, fullscreen exit, tracking lost, source error, blocked navigation). Paused
+   time is not removed from the metrics, so it inflates S in WPM. A pause at the Start target comes
+   before `trial_start` and does not count. `pauses`, `pauseReasons` and `pausedMs` (the summed
+   intervals from each `pause` to its `resume`, `recalibrate`, `skip_trial`, `skip_block` or
+   `session_end`; NaN when a pause has no end inside the window) are in `trials.csv`;
+7. `decoder_fallback`: an LLM-condition trial with `fallbacks` > 0 (a decode fell back to n-gram
+   ranking, so the condition effectively became n-gram). N-gram trials are unaffected;
+8. `tracking loss > 30%`: `trackingLostMs / (1000 · durationS) > 0.3`;
+9. `no entry`: WPM is 0 (fewer than two selections or one character).
+
+**Robustness analysis.** `paused` and `decoder_fallback` are waivable: `report --include paused
+decoder_fallback` (either or both) analyses the trials they would exclude, flags the run as a
+robustness analysis in the report, and lists the waived rules in `tables/exclusions.csv` (columns
+`trials` excluded, `matching`, `waived`, `rule`). The trials stay flagged in `exclusionFlags`. Write
+it to its own `--out` (e.g. `out/robust/`); the pre-registered analysis applies every rule.
+`load_logs(..., include=...)` does the same in Python; any other reason raises an error.
 
 Participants with included trials in fewer than half of their planned test cells
 (channel × keys × decoder × session, 36 for two sessions) are listed and left out of the analysis.
@@ -188,8 +208,13 @@ The built-in effects are:
   most Next presses at K = 3.
 - **Learning**: times shrink within each channel and by 12% in session 2.
 - **Workload**: RTLX follows errors and speed.
-- **Imperfections**: the logs include skips, recalibrations, tracking loss, duplicate uploads, and a final
-  session that crashed after two blocks.
+- **Imperfections**: the logs include skips, recalibrations (the attempt aborted, then re-run as
+  attempt 2), pauses (`pause_p`, 1% of attempts: the experimenter, a fullscreen exit or a blocked
+  navigation, a quarter of them at the Start target outside the trial), long tracking losses that trip
+  the watchdog's automatic `tracking_lost` pause after 2 s, LLM server outages (`fallback_trial_p`, 2%
+  of LLM attempts: 1–8 consecutive decodes fall back after the 2 s timeout), short tracking-loss
+  episodes (blinks), duplicate uploads, and a final session that crashed after two blocks. No `p`
+  samples are logged while paused, as in the app.
 
 Candidate lists other than the intended word are pseudo-words with the right key code. Pointer samples
 are logged at 5 Hz by default (`--pointer-hz`; the app logs about 30 Hz). The 12-participant set

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applyAffine, gridTargets } from './calibrationMath.ts';
+import type { Point } from '../core/types.ts';
+import { channelSetupReducer } from '../study/runner/channelSetup.ts';
+import { applyAffine, CALIBRATION_GRID_FRACS, gridTargets } from './calibrationMath.ts';
 import type { HeadPose } from './headPose.ts';
-import { HeadPointer } from './headPointer.ts';
+import { DEFAULT_HEAD_POINTER_CONFIG, HeadPointer, MIN_PITCH_RANGE_DEG, MIN_YAW_RANGE_DEG } from './headPointer.ts';
 
 const VP = { w: 1600, h: 900 };
 const FRAME = 1000 / 30;
@@ -236,5 +238,102 @@ describe('HeadPointer calibration', () => {
     expect(hp.calibrated).toBe(false);
     expect(() => hp.beginPoint(targets[0], t)).toThrow(/outside beginCalibration/);
     expect(() => hp.endPoint()).toThrow(/without beginPoint/);
+  });
+});
+
+describe('HeadPointer calibration range check (eyes-only pointing)', () => {
+  const NOSE_HINT = 'Point at each dot with your nose, not just your eyes';
+
+  /** The 9-point grid, with the participant holding poseAt(target) for each whole dot. */
+  function calibrate(hp: HeadPointer, poseAt: (p: Point) => HeadPose, t0 = 0) {
+    let t = t0;
+    hp.beginCalibration();
+    for (const target of gridTargets(VP.w, VP.h)) {
+      hp.beginPoint(target, t);
+      t = hold(hp, t, 1700, poseAt(target)).t;
+      hp.endPoint();
+    }
+    return { out: hp.finishCalibration(VP), t };
+  }
+
+  /** Pose linear in the target: yawSpan° across the grid's columns, pitchSpan° across its rows (default signs). */
+  const linear = (yawSpan: number, pitchSpan: number) => (p: Point) =>
+    pose(((0.5 * VP.w - p.x) / (0.8 * VP.w)) * yawSpan, ((0.5 * VP.h - p.y) / (0.8 * VP.h)) * pitchSpan);
+
+  it('exports 3° / 2°, about 12 % of the spans the default mapping implies for the 10–90 % grid', () => {
+    expect(MIN_YAW_RANGE_DEG).toBe(3);
+    expect(MIN_PITCH_RANGE_DEG).toBe(2);
+    expect(DEFAULT_HEAD_POINTER_CONFIG.minCalibRangeDeg).toEqual({ yaw: MIN_YAW_RANGE_DEG, pitch: MIN_PITCH_RANGE_DEG });
+    const gridFrac = CALIBRATION_GRID_FRACS[CALIBRATION_GRID_FRACS.length - 1] - CALIBRATION_GRID_FRACS[0];
+    const { spanDeg } = DEFAULT_HEAD_POINTER_CONFIG;
+    expect(gridFrac * spanDeg.yaw).toBeCloseTo(25.6, 9);
+    expect(gridFrac * spanDeg.pitch).toBeCloseTo(15.2, 9);
+    for (const share of [MIN_YAW_RANGE_DEG / (gridFrac * spanDeg.yaw), MIN_PITCH_RANGE_DEG / (gridFrac * spanDeg.pitch)]) {
+      expect(share).toBeGreaterThan(0.1);
+      expect(share).toBeLessThan(0.15);
+    }
+  });
+
+  it('passes a normal head calibration and logs the pose spans', () => {
+    const hp = new HeadPointer({ autoNeutralMs: 0 });
+    const { out } = calibrate(hp, linear(25.6, 15.2)); // exactly the default mapping
+    expect(out.ok).toBe(true);
+    expect(out.summary.poseRangeDeg).toEqual({ yaw: expect.closeTo(25.6, 9), pitch: expect.closeTo(15.2, 9) });
+    expect(out.summary.minPoseRangeDeg).toEqual({ yaw: 3, pitch: 2 });
+    expect(out.summary.gainPxPerDeg).toEqual({ x: expect.closeTo(1600 / 32, 6), y: expect.closeTo(900 / 19, 6) });
+    expect(hp.calibrated).toBe(true);
+  });
+
+  it('fails an eyes-only calibration with a readable reason and keeps the previous mapping', () => {
+    const hp = new HeadPointer({ autoNeutralMs: 0 });
+    const first = calibrate(hp, linear(25.6, 15.2));
+    expect(first.out.ok).toBe(true);
+    const before = hp.mapping(VP);
+
+    const { out } = calibrate(hp, linear(1.2, 0.8), first.t);
+    expect(out.ok).toBe(false);
+    expect(out.summary.reason).toBe(
+      `head barely moved (yaw range 1.2°, minimum 3°; pitch range 0.8°, minimum 2°). ${NOSE_HINT}`,
+    );
+    expect(out.summary.poseRangeDeg).toEqual({ yaw: expect.closeTo(1.2, 9), pitch: expect.closeTo(0.8, 9) });
+    expect(out.summary.usablePoints).toBe(9);
+    expect(out.summary).not.toHaveProperty('coefficients');
+    expect(hp.calibrated).toBe(true);
+    expect(hp.mapping(VP)).toEqual(before);
+
+    // The study's channel setup shows the reason to the experimenter on the calibration prompt.
+    const next = channelSetupReducer(
+      { stage: { kind: 'calibrating' }, retries: 0 },
+      { type: 'calibration_done', ok: out.ok, reason: String(out.summary.reason) },
+    );
+    expect(next.stage).toEqual({ kind: 'calibrate_prompt', note: expect.stringContaining(String(out.summary.reason)) });
+  });
+
+  it('without the check the same eyes-only data gives a near-degenerate fit with huge gains', () => {
+    const hp = new HeadPointer({ autoNeutralMs: 0, minCalibRangeDeg: { yaw: 0, pitch: 0 } });
+    const { out } = calibrate(hp, linear(1.2, 0.8));
+    expect(out.ok).toBe(true);
+    const gain = out.summary.gainPxPerDeg as { x: number; y: number };
+    expect(gain.x).toBeCloseTo(1280 / 1.2, 6); // ≈ 1067 px/° against the default 50
+    expect(gain.y).toBeCloseTo(720 / 0.8, 6); // 900 px/° against the default 47
+  });
+
+  it.each([
+    { what: 'yaw only', yaw: 2.96, pitch: 15, reason: `head barely moved (yaw range 2.9°, minimum 3°). ${NOSE_HINT}` },
+    { what: 'pitch only', yaw: 25, pitch: 1.5, reason: `head barely moved (pitch range 1.5°, minimum 2°). ${NOSE_HINT}` },
+  ])('names only the axis that barely moved ($what)', ({ yaw, pitch, reason }) => {
+    const hp = new HeadPointer({ autoNeutralMs: 0 });
+    const { out } = calibrate(hp, linear(yaw, pitch));
+    expect(out.ok).toBe(false);
+    expect(out.summary.reason).toBe(reason);
+    expect(hp.calibrated).toBe(false);
+  });
+
+  it('accepts spans just above the minimum; the thresholds are configurable', () => {
+    expect(calibrate(new HeadPointer({ autoNeutralMs: 0 }), linear(3.05, 2.05)).out.ok).toBe(true);
+    const strict = new HeadPointer({ autoNeutralMs: 0, minCalibRangeDeg: { yaw: 10, pitch: 2 } });
+    const { out } = calibrate(strict, linear(8, 15));
+    expect(out.ok).toBe(false);
+    expect(out.summary.reason).toBe(`head barely moved (yaw range 8.0°, minimum 10°). ${NOSE_HINT}`);
   });
 });

@@ -2,6 +2,7 @@
 
     synth     write synthetic participants in the server's log format
     report    load logs -> cross-check -> exclusions -> stats -> entry-rate model -> plots -> report.md
+              (--include paused decoder_fallback: robustness run with those exclusion rules waived)
     pointing  theoretical WPM vs pointing error per K and decoder (the sweet spot)
     offline   summarise offline_sim.csv and ambiguity.csv
 """
@@ -36,8 +37,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--offline", type=Path, default=paths.OFFLINE_SIM_CSV)
     s.add_argument("--phrases", type=Path, default=paths.PHRASES_JSON)
 
+    from .load import WAIVABLE_REASONS
+
     r = sub.add_parser("report", help="analyse a log directory")
     r.add_argument("--logs", type=Path, default=paths.LOGS_DIR, help=f"log directory (default {paths.LOGS_DIR})")
+    r.add_argument(
+        "--include",
+        nargs="+",
+        action="extend",
+        default=[],
+        choices=WAIVABLE_REASONS,
+        metavar="REASON",
+        help="robustness analysis: analyse the trials excluded by these rules instead of excluding them "
+        f"({' / '.join(WAIVABLE_REASONS)}; repeatable). Use a separate --out: the pre-registered analysis "
+        "applies every rule (STUDY_PROTOCOL §7)",
+    )
     _common(r, paths.OUT_DIR)
 
     _common(sub.add_parser("pointing", help="theoretical sweet spot"), paths.OUT_DIR)
@@ -67,7 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     from .report import write_offline, write_pointing, write_report
 
     if args.command == "report":
-        path = write_report(args.logs, args.out, args.offline, args.ambiguity, args.phrases)
+        include = tuple(args.include)
+        path = write_report(args.logs, args.out, args.offline, args.ambiguity, args.phrases, include=include)
     elif args.command == "pointing":
         path = write_pointing(args.out, args.offline, args.ambiguity, args.phrases)
     else:

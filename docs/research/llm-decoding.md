@@ -1,6 +1,6 @@
 # FewKey: LLM decoding of ambiguous key sequences, model choice and infrastructure (research report, 2026-10-05)
 
-This continues the earlier run. Its artifacts are in `<scratch>/llm/`. In this session I re-ran the N-best experiment that was interrupted last time, and I ran a bigram baseline. Torch was **not** installed, so no GPU numbers were measured. All local numbers are CPU measurements on this laptop using ONNX Runtime.
+This continues the earlier run. Its artifacts are in `<research scratchpad, not included in the repo>/llm/`. In this session I re-ran the N-best experiment that was interrupted last time, and I ran a bigram baseline. Torch was **not** installed, so no GPU numbers were measured. All local numbers are CPU measurements on this laptop using ONNX Runtime.
 
 ## 0. TL;DR
 
@@ -339,7 +339,7 @@ explicit = true                 # only torch comes from this index; its deps res
 - Whether Qwen3-0.6B-Base's pilot shortfall is an export artifact.
 
 ## 8. Files
-All in `<scratch>/llm/`:
+All in `<research scratchpad, not included in the repo>/llm/`:
 - **Pilot scripts:** `sim/llm_pilot2.py`, `sim/nbest_rescore.py`, `sim/bigram.py`, `sim/ambig.py`
 - **Results:** `sim/res135.txt`, `sim/res360.txt`, `sim/r2_360f.txt`, `sim/r3_q06b.txt`, `sim/r4_135_nbest.txt`, `sim/r4_360f_nbest.txt`, `sim/r4_bigram150.txt`, `sim/r2_beam135.txt`
 - **Index snapshots:** `torch_cu128.html`, `torch_cu130.html`, `torch_cu132.html`, `whl_root.html`, `torch_pypi.json`

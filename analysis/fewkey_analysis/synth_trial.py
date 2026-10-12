@@ -18,7 +18,14 @@ state machine the app runs rather than from hand-placed counts:
                  pointing σ, blinks that pause the dwell, and the `dwell` enter/exit/select events.
 
 Pointer samples (`p`) are produced at the end from the pointer path and the tracking-loss
-intervals.
+intervals; none are logged while the session is paused (ARCHITECTURE §12).
+
+Interruptions inside the trial window, as the runner logs them (web/src/study/runner/session.ts):
+a planned pause (`TrialContext.pause`: experimenter, fullscreen exit or blocked navigation, then
+`resume`), a long tracking loss that trips the watchdog's automatic `tracking_lost` pause after
+SOURCE_PAUSE_GRACE_MS (runner/watchdog.ts), an LLM server outage (`TrialContext.outage`: a run of
+decodes that fall back to n-gram ranking), and the experimenter's skip or recalibration
+(`TrialContext.stop_after`).
 """
 
 import math
@@ -40,6 +47,8 @@ from .design import (
 
 LOG_TOP_N = 5  # Composer.ts LOG_TOP_N
 MAX_CANDIDATES = 20  # NgramDecoder / LLMDecoder maxCandidates
+SOURCE_PAUSE_GRACE_MS = 2000  # runner/watchdog.ts: a lost source pauses the session after this
+LLM_TIMEOUT_MS = 2000  # LLMDecoder timeoutMs: a decode during a server outage falls back after it
 
 Target = tuple[str, int | None]  # (role, letter index or None)
 
@@ -103,6 +112,12 @@ class TrialContext:
     # the trial ends there.
     stop_after: int | None = None
     stop_events: list[tuple[float, str, dict]] = field(default_factory=list)
+    # Fields of the runner's control events in this trial (`where()`: step, blockIndex, …, phase).
+    where: dict = field(default_factory=dict)
+    # A pause after this many selections: (selections, pause reason, seconds until `resume`).
+    pause: tuple[int, str, float] | None = None
+    # An LLM server outage: (first decode, number of decodes) that fall back to n-gram ranking.
+    outage: tuple[int, int] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +135,7 @@ class SimDecoder:
         self.codes = target_codes
         self.cache: dict[tuple[int, tuple[int, ...]], tuple[list[str], str | None]] = {}
         self.ranks: dict[int, int] = {}
+        self.decodes = 0  # decodes so far in this trial
 
     def _pseudo_words(self, keys: tuple[int, ...], n: int, exclude: set[str]) -> list[str]:
         """Up to n distinct strings with the key code `keys`, none in `exclude`."""
@@ -162,12 +178,16 @@ class SimDecoder:
         return self.cache[key]
 
     def latency(self) -> tuple[float, bool, bool]:
-        """(latencyMs, cached, fallback) of one decode: the LLM is usually served by prefetch."""
-        rng = self.rng
+        """(latencyMs, cached, fallback) of one decode: the LLM is usually served by prefetch. During
+        a server outage (`TrialContext.outage`) the decode times out and falls back to n-gram
+        ranking; outside one the local server never falls back."""
+        rng, index = self.rng, self.decodes
+        self.decodes += 1
         if self.ctx.decoder == "ngram":
             return round(float(rng.uniform(0.2, 2.5)), 1), False, False
-        if rng.random() < 0.002:
-            return round(float(rng.uniform(2000, 2100)), 1), False, True
+        outage = self.ctx.outage
+        if outage is not None and outage[0] <= index < outage[0] + outage[1]:
+            return round(LLM_TIMEOUT_MS + float(rng.uniform(0, 100)), 1), False, True
         if rng.random() < 0.85:
             return round(float(rng.uniform(0.3, 3.0)), 1), True, False
         return round(float(rng.uniform(15, 60)), 1), False, False
@@ -195,6 +215,7 @@ class TrialSimulator:
         self.pos = (w / 2.0, h / 2.0)  # the pointer starts on the centred Start target
         self.path: list[tuple[float, float, float]] = [(self.t, *self.pos)]
         self.lost: list[tuple[float, float]] = []
+        self.paused: list[tuple[float, float]] = []  # (pause, resume) times: no `p` samples logged
         self.prev: Target | None = None
         self.selections = 0
         self.sigma_px = ctx.sigma_deg * self._px_per_deg()
@@ -497,11 +518,24 @@ class TrialSimulator:
 
     # ------------------------------------------------------------ run
 
-    def _long_loss(self) -> None:
-        """The participant looks away for a few seconds (tracking lost between selections)."""
+    def _pause(self, reason: str, resume_at: float, detail: str | None = None) -> None:
+        """`pause` now and `resume` at `resume_at`, with the runner's fields (session.ts pause/resume)."""
+        self.log("pause", reason=reason, **({"detail": detail} if detail else {}), **self.ctx.where)
         start = self.t
-        self.t += float(self.rng.uniform(3.0, 25.0)) * 1000
-        self.lost.append((start, self.t))
+        self.t = max(self.t, resume_at)
+        self.log("resume", **self.ctx.where)
+        self.paused.append((start, self.t))
+
+    def _long_loss(self) -> None:
+        """The participant looks away for a few seconds (tracking lost between selections). The
+        source reports `lost`, so after the watchdog's grace period the session pauses
+        (`tracking_lost`); the experimenter resumes a few seconds after the face is back."""
+        rng = self.rng
+        start = self.t
+        face_back = start + float(rng.uniform(3.0, 25.0)) * 1000
+        self.lost.append((start, face_back))
+        self.t += SOURCE_PAUSE_GRACE_MS + float(rng.uniform(0, 300))
+        self._pause("tracking_lost", face_back + float(rng.uniform(2.0, 8.0)) * 1000, "Face not detected")
 
     def run(self) -> list[dict]:
         """Simulate until Done (or the experimenter's interruption); returns the trial's events."""
@@ -513,9 +547,15 @@ class TrialSimulator:
                 for delay_s, type_, data in ctx.stop_events:
                     self.wait(delay_s)
                     self.log(type_, **data)
+                    if type_ == "pause":  # the pause menu stays open until the trial is closed
+                        self.paused.append((self.t, math.inf))
                 break
             if self.selections == loss_at:
                 self._long_loss()
+            if ctx.pause is not None and self.selections == ctx.pause[0]:
+                _, reason, seconds = ctx.pause
+                self.wait(float(rng.uniform(0.3, 1.5)))
+                self._pause(reason, self.t + seconds * 1000)
             intended = ("done", None) if self.selections >= budget else self.next_intent()
             actual = self.select(intended)
             self.selections += 1
@@ -555,6 +595,11 @@ class TrialSimulator:
         x, y = np.clip(x, 0, w), np.clip(y, 0, h)
         rx = np.clip(x + rng.normal(0, self.cm.raw_noise_px, len(times)), 0, w)
         ry = np.clip(y + rng.normal(0, self.cm.raw_noise_px, len(times)), 0, h)
+        # The typing surface does not log pointer samples while the session is paused.
+        logged = np.ones(len(times), dtype=bool)
+        for a, b in self.paused:
+            logged &= ~((times > a) & (times < b))
+        times, x, y, valid, rx, ry = (v[logged] for v in (times, x, y, valid, rx, ry))
         samples = [
             {
                 "t": round(float(t), 1),

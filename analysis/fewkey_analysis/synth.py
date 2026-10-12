@@ -26,9 +26,13 @@ trial-level mechanics):
 * Workload (RTLX) follows the error rate and speed of the cell, not K itself (hypothesis H4).
 * Imperfections for the loader to handle: experimenter skips (the partial trial is closed and
   uploaded) and mid-trial recalibrations (the attempt is aborted without `trial_end` and the trial
-  repeated as attempt 2, as web/src/study/runner/session.ts does), tracking-loss episodes (some
-  above the 30% exclusion threshold), duplicate trial uploads (upload retries), and the last
-  participant's final session ends after its second block without a session upload.
+  repeated as attempt 2, as web/src/study/runner/session.ts does); pauses (`pause_p`: the
+  experimenter, a fullscreen exit or a blocked Back navigation, mostly during typing and sometimes
+  at the Start target, outside the trial window), and long tracking losses that trip the watchdog's
+  automatic `tracking_lost` pause; LLM server outages (`fallback_trial_p`: a run of decodes that fall
+  back to n-gram ranking); short tracking-loss episodes (blinks); duplicate trial uploads (upload
+  retries); and the last participant's final session ends after its second block without a
+  session upload.
 
 `generate_study` is deterministic for a given SynthConfig (participant i's stream depends only on
 the seed and i). It also writes `synth_truth.csv` with each participant's true parameters.
@@ -91,6 +95,9 @@ TLX_PROFILE = {
     "gaze": {"mental": 15, "physical": 0, "temporal": 10, "performance": 10, "effort": 15, "frustration": 15},
 }
 TZ = timezone(timedelta(hours=-4))  # the study site (Stony Brook, EDT)
+# Pauses besides the watchdog's `tracking_lost` (session.ts PauseReason), with their shares.
+PAUSE_REASONS = {"experimenter": 0.6, "fullscreen_exit": 0.3, "navigation": 0.1}
+GATE_PAUSE_SHARE = 0.25
 
 
 @dataclass(frozen=True)
@@ -107,6 +114,11 @@ class SynthConfig:
     session2_sigma_factor: float = 0.95
     skip_p: float = 0.005
     recalibrate_p: float = 0.005
+    # Per trial attempt: a pause (PAUSE_REASONS) and its resume; a quarter of them at the Start
+    # target, before `trial_start`, where they do not touch the trial.
+    pause_p: float = 0.01
+    # Per LLM trial attempt: a decoder-server outage during which 1–8 decodes fall back.
+    fallback_trial_p: float = 0.02
     duplicate_upload_p: float = 0.01
     truncate_last_session: bool = True
     viewport: tuple[int, int] = DEFAULT_VIEWPORT
@@ -475,6 +487,22 @@ class SessionGenerator:
         last = "skip_trial" if kind == "skip" else "recalibrate"
         return kind, [(1.0, "pause", {"reason": "experimenter", **where}), (2.0, last, {"reason": "experimenter", **where})]
 
+    def _pause_plan(self) -> tuple[str, tuple[int, str, float]] | None:
+        """Whether this attempt is paused: (phase 'gate' | 'typing', (after n selections, reason,
+        seconds)). A gate pause happens on the Start target, before `trial_start`."""
+        rng = self.rng
+        if rng.random() >= self.cfg.pause_p:
+            return None
+        phase = "gate" if rng.random() < GATE_PAUSE_SHARE else "typing"
+        reason = str(rng.choice(list(PAUSE_REASONS), p=list(PAUSE_REASONS.values())))
+        return phase, (int(rng.integers(1, 12)), reason, float(rng.uniform(5, 60)))
+
+    def _outage(self, cond: dict) -> tuple[int, int] | None:
+        """An LLM server outage in this attempt: (first decode, number of decodes that fall back)."""
+        if cond["decoder"] != "llm" or self.rng.random() >= self.cfg.fallback_trial_p:
+            return None
+        return int(self.rng.integers(0, 20)), int(self.rng.integers(1, 9))
+
     def _trial(self, b, c, cell, trial, geometry, groups, model, sigma, base_sigma, factor) -> tuple[dict, float]:
         """One trial (Start target, drift, trial events, metrics, trial_end, upload), including an
         aborted first attempt when the experimenter recalibrates. Returns (metrics, σ afterwards)."""
@@ -486,6 +514,16 @@ class SessionGenerator:
         interruption, stop_events = self._interruption(trial, channel, where)
         attempt = 1
         while True:
+            pause, outage = self._pause_plan(), self._outage(cond)
+            if pause is not None and pause[0] == "gate":
+                # Paused on the Start target: outside the trial window, so the trial is not affected.
+                _, (_, reason, seconds) = pause
+                gate = {**where, "phase": "gate"}
+                self.t += float(rng.uniform(0.5, 1.5)) * 1000
+                self.log("pause", reason=reason, **gate)
+                self.t += seconds * 1000
+                self.log("resume", **gate)
+                pause = None
             self.t += float(rng.uniform(1.5, 3.0)) * 1000  # the centred Start target
             spread = 0.4 * sigma * px_per_deg if channel != "mouse" else 15.0  # where the pointer rests on it
             dx, dy = rng.normal(0, spread, 2)
@@ -513,6 +551,9 @@ class SessionGenerator:
                 pointer_hz=cfg.pointer_hz,
                 stop_after=int(rng.integers(3, 15)) if interruption else None,
                 stop_events=stop_events,
+                where=where,
+                pause=pause[1] if pause is not None else None,
+                outage=outage,
             )
             trial_events = TrialSimulator(ctx).run()
             self.events.extend(trial_events)

@@ -19,7 +19,12 @@ Rules:
   trials, with layout and geometry from the condition and validation from the participant's other
   sessions.
 * Nothing is dropped here. Every trial stays in `trials`, with explicit exclusion flags
-  (`mark_exclusions`, STUDY_PROTOCOL §7), and every file is listed in `files` with its fate.
+  (`mark_exclusions` applying EXCLUSION_RULES, STUDY_PROTOCOL §7), and every file is listed in
+  `files` with its fate.
+* A recalibration in the middle of a trial aborts that attempt (no `trial_end`, no upload) and the
+  runner re-runs the same TrialSpec as `trial_start.attempt` 2, 3, …: the aborted attempt is a row of
+  its own (`source` "aborted attempt", trial_id suffix `|a<attempt>`, excluded as "recalibrated"),
+  the re-run is an ordinary trial row and counts like any other.
 
 Metrics in `trials` are recomputed from the events (metrics.compute_trial_metrics); the values the
 app logged are kept in `logged` for the cross-check.
@@ -29,6 +34,7 @@ import json
 import math
 import re
 from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,21 +54,64 @@ from .design import (
     screen_geometry,
     sigma_axis_deg,
 )
-from .metrics import EXTRA_FIELDS, TRIAL_METRIC_FIELDS, compute_trial_metrics, split_words
+from .metrics import EXTRA_FIELDS, TRIAL_METRIC_FIELDS, compute_trial_metrics, split_words, trial_window
 
 # STUDY_PROTOCOL §7: a phrase with more than this fraction of tracking loss is excluded.
 MAX_TRACKING_LOSS = 0.30
-# Exclusion reasons, in the order they are checked (a trial gets the first that applies).
-EXCLUSION_REASONS = (
-    "test mode",
-    "practice",
-    "skipped",
-    "recalibrated",
-    "incomplete",
-    "tracking loss > 30%",
-    "no entry",
+
+
+@dataclass(frozen=True)
+class ExclusionRule:
+    """One pre-registered trial exclusion (STUDY_PROTOCOL §7)."""
+
+    reason: str  # the `exclusionReason` value
+    description: str  # what the rule tests (README, report)
+    applies: Callable[[pd.DataFrame], pd.Series]  # trials -> bool per trial
+    # May be switched off for a robustness analysis (`report --include <reason>`); the trials it
+    # matches are then analysed, and still flagged in `exclusionFlags`.
+    waivable: bool = False
+
+
+# Every trial exclusion, in the order they are checked: a trial's `exclusionReason` is the first
+# rule that applies to it (and is not waived), `exclusionFlags` lists every rule that applies.
+EXCLUSION_RULES: tuple[ExclusionRule, ...] = (
+    ExclusionRule("test mode", "the session ran in test or autopilot mode", lambda t: t["testMode"]),
+    ExclusionRule("practice", "practice and warm-up phrases", lambda t: t["practice"]),
+    ExclusionRule("skipped", "the experimenter skipped the phrase (`skip_trial`)", lambda t: t["skipped"]),
+    ExclusionRule(
+        "recalibrated",
+        "the attempt was interrupted by a recalibration (`recalibrate` in the trial); the runner re-runs "
+        "the phrase as attempt 2, 3, …, which counts as a normal trial",
+        lambda t: t["recalibrated"],
+    ),
+    ExclusionRule("incomplete", "no `done` event (the phrase was never finished)", lambda t: ~t["completed"]),
+    ExclusionRule(
+        "paused",
+        "a `pause` event inside the trial (experimenter, fullscreen exit, tracking lost, source error, "
+        "blocked navigation): paused time inflates S in WPM",
+        lambda t: t["paused"],
+        waivable=True,
+    ),
+    ExclusionRule(
+        "decoder_fallback",
+        "an LLM-condition trial with metrics.fallbacks > 0 (the condition effectively became n-gram); "
+        "n-gram trials are unaffected",
+        lambda t: (t["decoder"] == "llm") & (pd.to_numeric(t["fallbacks"], errors="coerce").fillna(0) > 0),
+        waivable=True,
+    ),
+    ExclusionRule(
+        "tracking loss > 30%",
+        f"trackingLostMs / (1000 · durationS) > {MAX_TRACKING_LOSS:.2f}",
+        lambda t: t["trackingLostFrac"].fillna(0) > MAX_TRACKING_LOSS,
+    ),
+    ExclusionRule("no entry", "WPM is 0 (fewer than two selections or one character)", lambda t: ~(t["wpm"] > 0)),
 )
+EXCLUSION_REASONS: tuple[str, ...] = tuple(r.reason for r in EXCLUSION_RULES)
+WAIVABLE_REASONS: tuple[str, ...] = tuple(r.reason for r in EXCLUSION_RULES if r.waivable)
+
 RECALIBRATION_EVENTS = frozenset({"recalibrate", "calibration", "validation"})
+# ARCHITECTURE §12: a pause ends with exactly one of these.
+PAUSE_END_EVENTS = frozenset({"resume", "recalibrate", "skip_trial", "skip_block", "session_end"})
 # Session-level events that cannot occur inside a trial: they close a trial that never logged
 # `trial_end` (e.g. the app was reloaded mid-trial).
 TRIAL_BOUNDARY_EVENTS = frozenset({"session_start", "block_start", "condition_start", "tlx", "session_end"})
@@ -77,6 +126,7 @@ class StudyData:
     validations: pd.DataFrame
     sessions: pd.DataFrame
     files: pd.DataFrame  # every JSON file found and what happened to it
+    waived: tuple[str, ...] = ()  # exclusion rules switched off (robustness analysis), in rule order
 
     @property
     def synthetic(self) -> bool:
@@ -154,7 +204,8 @@ def _truthy_setting(settings: dict, *keys: str) -> bool:
 @dataclass
 class _SessionParse:
     meta: dict
-    trials: dict[int, dict]  # trial index -> its last attempt: {events, context}
+    # trial index -> its last attempt: {index, attempt, events, trial_start, condition_start, validation, drift}
+    trials: dict[int, dict]
     aborted: list[dict]  # earlier attempts of a trial (aborted by a recalibration)
     tlx: list[dict]
     validations: list[dict]
@@ -201,6 +252,7 @@ def _parse_session(upload: _Upload) -> _SessionParse:
     block = condition = drift = None
     current_validation: dict[str, dict] = {}
     validation_attempts: Counter = Counter()
+    trial_attempts: Counter = Counter()  # trial_start events per trial index (fallback attempt number)
     open_trial: dict | None = None
 
     def close(trial: dict | None) -> None:
@@ -248,8 +300,10 @@ def _parse_session(upload: _Upload) -> _SessionParse:
         elif kind == "trial_start" and isinstance(e.get("trial"), dict):
             close(open_trial)
             channel = (e.get("condition") or {}).get("channel")
+            trial_attempts[e["trial"].get("index")] += 1
             open_trial = {
                 "index": e["trial"].get("index"),
+                "attempt": _attempt([e], trial_attempts[e["trial"].get("index")]),
                 "events": [e],
                 "trial_start": e,
                 "condition_start": condition,
@@ -318,6 +372,60 @@ def _flags(events: list[dict]) -> dict:
     }
 
 
+def _attempt(events: Sequence[dict], fallback: int = 1) -> int:
+    """`trial_start.attempt` (1 = first run, 2+ = re-run after a recalibration), or `fallback` (the
+    position among the session log's starts of this trial) when it is missing or malformed."""
+    start = next((e for e in events if e.get("type") == "trial_start"), {})
+    value = start.get("attempt")
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else fallback
+
+
+def _time(e: dict) -> float | None:
+    t = e.get("t")
+    return float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) else None
+
+
+def pause_summary(events: Sequence[dict]) -> dict:
+    """The pauses inside a trial's window (`metrics.trial_window`: strictly between `trial_start`
+    and `trial_end`, the window the metrics use).
+
+    * `paused`: the window contains a `pause` event (exclusion rule "paused");
+    * `pauses`: the number of `pause` events;
+    * `pausedMs`: the summed pause → end intervals, where a pause ends at the next `resume`,
+      `recalibrate`, `skip_trial`, `skip_block` or `session_end` (ARCHITECTURE §12); 0 without
+      pauses, NaN when not computable (a pause without its end inside the window, e.g. a session
+      that ended or crashed while paused, or an event without a numeric `t`);
+    * `pauseReasons`: the distinct `pause.reason` values in order, joined by "; ".
+    """
+    count, total, computable = 0, 0.0, True
+    open_pause, opened_at = False, None
+    reasons: list[str] = []
+    for e in trial_window(events):
+        kind = e.get("type")
+        if kind == "pause":
+            count += 1
+            reason = e.get("reason") if isinstance(e.get("reason"), str) and e.get("reason") else "unknown"
+            if reason not in reasons:
+                reasons.append(reason)
+            if not open_pause:  # a second pause before the first ended (malformed): one interval
+                open_pause, opened_at = True, _time(e)
+        elif kind in PAUSE_END_EVENTS and open_pause:
+            ended_at = _time(e)
+            if opened_at is None or ended_at is None:
+                computable = False
+            else:
+                total += ended_at - opened_at
+            open_pause, opened_at = False, None
+    if open_pause:
+        computable = False
+    return {
+        "paused": count > 0,
+        "pauses": count,
+        "pausedMs": total if computable else math.nan,
+        "pauseReasons": "; ".join(reasons),
+    }
+
+
 def _trial_row(
     key: str,
     name: str,
@@ -352,7 +460,7 @@ def _trial_row(
         "blockIndex": payload_like.get("blockIndex"),
         "conditionIndex": payload_like.get("conditionIndex"),
         "trialIndex": int(trial["index"]),
-        "attempt": int(next((e.get("attempt", 1) for e in events if e.get("type") == "trial_start"), 1)),
+        "attempt": _attempt(events, (context or {}).get("attempt", 1)),
         "practice": bool(trial.get("practice")),
         "phrase": str(trial.get("phrase", "")),
         "channel": cond.get("channel"),
@@ -374,6 +482,7 @@ def _trial_row(
         "driftDeg": drift.get("distDeg"),
         "driftApplied": drift.get("applied"),
         **_flags(events),
+        **pause_summary(events),
     }
 
 
@@ -456,8 +565,13 @@ def _deduplicate(uploads: list[_Upload], rel) -> tuple[dict, dict, set[str]]:
     return latest["trial"], latest["session"], duplicates
 
 
-def load_logs(logs_dir: Path) -> StudyData:
-    """Read every log under `logs_dir` into analysis tables (see the module docstring)."""
+def load_logs(logs_dir: Path, include: Iterable[str] = ()) -> StudyData:
+    """Read every log under `logs_dir` into analysis tables (see the module docstring).
+
+    `include` names waivable exclusion rules (WAIVABLE_REASONS: "paused", "decoder_fallback") to
+    switch off for a robustness analysis; see `mark_exclusions`.
+    """
+    waived = waived_rules(include)
     logs_dir = Path(logs_dir)
 
     def rel(u: _Upload) -> str:
@@ -530,7 +644,7 @@ def load_logs(logs_dir: Path) -> StudyData:
             [{"trial_id": tid, **compute_trial_metrics(r["phrase"], events_by_trial[tid], r["groups"])} for tid, r in rows.items()]
         )
         trials = trials.merge(recomputed, on="trial_id").set_index("trial_id").sort_index()
-        trials = mark_exclusions(_derived(_fill_validation(trials)))
+        trials = mark_exclusions(_derived(_fill_validation(trials)), include=waived)
     logged = pd.DataFrame(
         [{"trial_id": tid, **m} for tid, m in logged_rows.items()], columns=["trial_id", *TRIAL_METRIC_FIELDS]
     ).set_index("trial_id")
@@ -554,6 +668,7 @@ def load_logs(logs_dir: Path) -> StudyData:
         validations=pd.DataFrame(validation_rows),
         sessions=sessions,
         files=files,
+        waived=waived,
     )
 
 
@@ -569,23 +684,44 @@ def _dedupe_tlx(tlx: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
-def mark_exclusions(trials: pd.DataFrame) -> pd.DataFrame:
-    """Add `exclusionReason` (first applicable of EXCLUSION_REASONS, or None) and `included`."""
-    checks = {
-        "test mode": trials["testMode"],
-        "practice": trials["practice"],
-        "skipped": trials["skipped"],
-        "recalibrated": trials["recalibrated"],
-        "incomplete": ~trials["completed"],
-        "tracking loss > 30%": trials["trackingLostFrac"].fillna(0) > MAX_TRACKING_LOSS,
-        "no entry": ~(trials["wpm"] > 0),
-    }
+def waived_rules(include: Iterable[str] = ()) -> tuple[str, ...]:
+    """The exclusion rules to switch off, validated and in rule order. Only WAIVABLE_REASONS can be
+    waived; anything else raises ValueError (so a typo never silently changes the analysis set)."""
+    names = {include} if isinstance(include, str) else set(include or ())
+    bad = names - set(WAIVABLE_REASONS)
+    if bad:
+        raise ValueError(
+            f"cannot include trials excluded as {', '.join(map(repr, sorted(bad)))}: "
+            f"only {', '.join(map(repr, WAIVABLE_REASONS))} can be waived"
+        )
+    return tuple(r for r in WAIVABLE_REASONS if r in names)
+
+
+def exclusion_matches(trials: pd.DataFrame) -> pd.DataFrame:
+    """Boolean trials × EXCLUSION_REASONS table: which rules apply to which trial (all of them,
+    whatever their order or waivers)."""
+
+    def applies(rule: ExclusionRule) -> pd.Series:
+        return pd.Series(rule.applies(trials), index=trials.index).fillna(False).astype(bool)
+
+    return pd.DataFrame({r.reason: applies(r) for r in EXCLUSION_RULES}, index=trials.index)
+
+
+def mark_exclusions(trials: pd.DataFrame, include: Iterable[str] = ()) -> pd.DataFrame:
+    """Apply EXCLUSION_RULES. Adds `exclusionReason` (the first rule that applies and is not waived,
+    or None), `included` (no such rule) and `exclusionFlags` (every rule that applies, waived or
+    not, joined by "; "). `include` waives rules (see `waived_rules`) for a robustness analysis."""
+    waived = set(waived_rules(include))
+    matches = exclusion_matches(trials)
     reason = pd.Series(None, index=trials.index, dtype=object)
     for name in EXCLUSION_REASONS:
-        reason = reason.where(reason.notna() | ~checks[name].astype(bool), name)
+        if name not in waived:
+            reason = reason.where(reason.notna() | ~matches[name], name)
     trials = trials.copy()
     trials["exclusionReason"] = reason
     trials["included"] = reason.isna()
+    names = np.array(matches.columns, dtype=object)
+    trials["exclusionFlags"] = ["; ".join(names[row]) for row in matches.to_numpy(dtype=bool)]
     return trials
 
 
@@ -625,7 +761,8 @@ def analysis_tlx(data: StudyData) -> pd.DataFrame:
 EXPORT_COLUMNS = (
     "participant", "participantNumber", "session", "sessionId", "blockIndex", "conditionIndex",
     "trialIndex", "attempt", "practice", "phrase", "channel", "keys", "decoder", "layoutId", "decoderLabel",
-    "source", "testMode", "included", "exclusionReason", "skipped", "recalibrated", "completed",
+    "source", "testMode", "included", "exclusionReason", "exclusionFlags", "skipped", "recalibrated",
+    "completed", "paused", "pauses", "pausedMs", "pauseReasons",
     *TRIAL_METRIC_FIELDS, *EXTRA_FIELDS, "logWpm", "nextsPerWord", "abortedPerChar",
     "reentriesPerSelection", "trackingLostFrac", "phraseWords", "phraseChars", "msdCount", "msdN",
     "werCount", "letterW", "letterH", "controlW", "controlH", "minLetterSidePx", "minLetterSideDeg",

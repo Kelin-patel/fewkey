@@ -1,6 +1,6 @@
 # FewKey research report: ambiguous keyboard groupings, gaze and head dwell UI, layouts, and ambiguity metrics
 
-**Scope.** Everything marked VERIFIED was read in the primary source: the paper PDF or HTML, the OptiKey C# source, or a manual. Anything I could not confirm is marked **UNVERIFIED**. Numbers labelled "computed" come from scripts I wrote and ran in `<scratch>/kbd/`. Corpus for those: `wordfreq==3.1.1`, `top_n_list('en', …, wordlist='best')`, alphabetic words only, single letters removed except "a" and "i". Vocabulary is the top 50k unless stated otherwise.
+**Scope.** Everything marked VERIFIED was read in the primary source: the paper PDF or HTML, the OptiKey C# source, or a manual. Anything I could not confirm is marked **UNVERIFIED**. Numbers labelled "computed" come from scripts I wrote and ran in `<research scratchpad, not included in the repo>/kbd/`. Corpus for those: `wordfreq==3.1.1`, `top_n_list('en', …, wordlist='best')`, alphabetic words only, single letters removed except "a" and "i". Vocabulary is the top 50k unless stated otherwise.
 
 ---
 
@@ -404,7 +404,7 @@ def metrics(p, L, M, keymap, K):
 - Zhang, Zhai & Wobbrock 2019: https://faculty.washington.edu/wobbrock/pubs/chi-19.03.pdf
 - Phrase set: https://www.yorku.ca/mack/phrases2.txt
 
-## Files (all in `<scratch>/kbd/`)
+## Files (all in `<research scratchpad, not included in the repo>/kbd/`)
 
 | File | Contents |
 |---|---|

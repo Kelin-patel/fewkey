@@ -46,7 +46,9 @@ study measures what happens once real pointing errors and dwell time are added.
 | `server/` | FastAPI server: LLM word scoring on the GPU (`/api/score`) and participant log storage (`/api/logs`) |
 | `analysis/` | Python: log loading, metric cross-check, mixed models, entry-rate and pointing models, plots, synthetic data |
 | `docs/ARCHITECTURE.md` | Design and module contracts (start here) |
-| `docs/STUDY_PROTOCOL.md` | Experimenter guide: design, counterbalancing, procedure, instruction script, privacy, analysis plan |
+| `docs/STUDY_PROTOCOL.md` | Experimenter guide: design, counterbalancing, procedure, instruction script, privacy, exclusions, analysis plan, pilot checklist |
+| `docs/PROGRESS.md` | Build status and what remains to do before and during the study |
+| `docs/E2E_TEST_REPORT.md` | End-to-end test of the logs, the analysis and the app in a browser |
 | `docs/research/` | Background research behind the design decisions |
 | `data/raw/` | Source data (Norvig n-gram counts, MacKenzie & Soukoreff phrases). Gitignored; see Setup |
 | `data/logs/` | Participant logs written by the server. Gitignored |
@@ -54,21 +56,25 @@ study measures what happens once real pointing errors and dwell time are added.
 ## Setup
 
 Requirements:
-- Windows, macOS or Linux, with Node ≥ 20, Python 3.14 and [uv](https://docs.astral.sh/uv/).
+- Windows, macOS or Linux, with Node 24.15 or newer (or Node 22.22+; vitest 5 and jsdom 30 need one of these),
+  Python 3.14 and [uv](https://docs.astral.sh/uv/).
 - An NVIDIA GPU is recommended. The server falls back to a small CPU model without one.
 - Chrome, with a webcam for the head and gaze channels.
 
-```bash
-cd web
-npm install
-```
+**Source data (`data/raw/`, not committed).** Download these files into `data/raw/`:
+- `count_1w.txt` and `count_2w.txt` from <https://norvig.com/ngrams/>;
+- `phrases2.txt` from `PhraseSets.zip` at <https://www.yorku.ca/mack/PhraseSets.zip>. Use the copy in the zip
+  (MD5 `d6e578936a39acef81a492ba01670030`), not the standalone file, which has a broken line.
+
+The generated `web/public/data/lexicon.json` and `phrases.json` are committed, so the app, the tests and the
+analysis run without `data/raw/`. It is needed only to rebuild them (`npm run data`) and for the server benchmark.
+The MediaPipe face model and the WebEyeTrack weights are committed under `web/public/`.
 
 ```bash
 cd web
-npm run data
+npm ci            # exact versions from package-lock.json
+npm run data      # optional: rebuilds public/data/lexicon.json and phrases.json from data/raw/
 ```
-
-`npm run data` rebuilds `public/data/lexicon.json` and `phrases.json` from `data/raw/`.
 
 ```bash
 cd server
@@ -77,10 +83,10 @@ uv sync
 
 `uv sync` installs torch 2.14.1 (CUDA 13.0 build), transformers and FastAPI. The first download is about 3 GB.
 
-`data/raw/` must contain these files:
-- `count_1w.txt` and `count_2w.txt` from <https://norvig.com/ngrams/>
-- `phrases2.txt` taken from `PhraseSets.zip` at <https://www.yorku.ca/mack/PhraseSets.zip>. Use the zip version, not
-  the standalone file, which has a broken line.
+```bash
+cd analysis
+uv sync
+```
 
 ## Running
 
@@ -100,12 +106,18 @@ cd web
 npm run dev
 ```
 
+`npm run dev` first copies the MediaPipe WASM files from `node_modules` into `public/mediapipe/wasm/`
+(`scripts/copy-assets.mjs`, also run before `npm run build`). For a production build use `npm run build`, then
+`npm run preview` (port 4173, same `/api` proxy). A bare `npx vite build` skips the copy, and the head channel then
+cannot load MediaPipe.
+
 Open <http://localhost:5173> in Chrome. The app has these pages:
 - **Settings:** run the credit-card display calibration once per laptop, and set the viewing distance.
 - **Free typing:** try any channel × key count × decoder.
 - **Channel check:** calibrate and validate head or gaze tracking, and see the live cursor.
-- **Run study:** the full counterbalanced protocol. Follow `docs/STUDY_PROTOCOL.md`. The experimenter test options
-  include *mouse for all channels* and *autopilot*, for dry runs.
+- **Run study:** the full counterbalanced protocol. Follow `docs/STUDY_PROTOCOL.md`. For dry runs, the experimenter
+  test options offer *mouse for all channels*, *autopilot* (a simulated typist), a *reduced protocol* and a subset of
+  channels. Any of them marks the session as a test, and the analysis excludes it.
 - **Data:** export locally stored sessions and list the logs saved on the server.
 
 ## Tools and analysis
@@ -114,7 +126,7 @@ Open <http://localhost:5173> in Chrome. The app has these pages:
 |---|---|
 | `npm run ambiguity` | Layout ambiguity metrics (DA@k, E[rank], H(W\|T), KSPC), written to `analysis/out/ambiguity.csv` |
 | `npm run simulate -- --decoders ngram,llm --layouts all` | Offline oracle-key decoder replay (LLM needs the server), written to `analysis/out/offline_sim*.csv` |
-| `npm test` / `npm run typecheck` | Test suite / TypeScript checks |
+| `npm test` / `npm run typecheck` / `npx oxlint src tools` | Test suite (vitest) / TypeScript checks / lint |
 
 Run these from `analysis/`:
 
@@ -122,7 +134,9 @@ Run these from `analysis/`:
 uv run python -m fewkey_analysis report --logs ../data/logs --out out/report
 ```
 
-This loads the logs, cross-checks the metrics, applies the exclusions, then runs the LMMs, the entry-rate model and the plots.
+This loads the logs, cross-checks the metrics, applies the exclusions (STUDY_PROTOCOL §7), then runs the LMMs, the
+entry-rate model and the plots. `--include paused decoder_fallback` gives the labelled robustness run with those
+two exclusions waived. See `analysis/README.md` for every command.
 
 ```bash
 uv run python -m fewkey_analysis pointing --out out/pointing
@@ -140,7 +154,15 @@ This writes synthetic logs, so the whole pipeline can be tested before real data
 uv run pytest
 ```
 
-This runs the Python tests. Run it in `server/` as well as in `analysis/`.
+This runs the Python tests. Run it in `server/` as well as in `analysis/`. The server tests download two tiny test
+models (about 10 MB) on the first run; after that `HF_HUB_OFFLINE=1` skips the network check. One analysis test is
+skipped until `npm run ambiguity` has written `analysis/out/ambiguity.csv`.
+
+## Status
+
+The system, the study harness and the analysis are complete and tested with the mouse, the autopilot and synthetic
+data. What remains before data collection (webcam pilot, 1€ and dwell tuning, the IRB check) is listed in
+`docs/PROGRESS.md`; `docs/STUDY_PROTOCOL.md` §9 has the pilot checklist.
 
 ## Practical notes
 

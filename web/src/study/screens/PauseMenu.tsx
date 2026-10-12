@@ -2,7 +2,8 @@
  * The experimenter's pause menu (Esc): resume, recalibrate, skip the trial, skip the rest of the
  * block, or end the session (the last two with a confirmation). Shown over the current screen,
  * which is frozen meanwhile. It handles Esc itself in the capture phase (resume, or back out of a
- * confirmation), so the hotkey of the session does not reopen it.
+ * confirmation), so the hotkey of the session does not reopen it; auto-repeats of a held Esc are
+ * swallowed without acting.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { PauseReason, StudySession, StudySnapshot } from '../runner/session.ts';
@@ -49,6 +50,9 @@ export function PauseMenu({ session, snapshot }: PauseMenuProps) {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      // A held Esc (Chrome leaves a keyboard-locked fullscreen that way) auto-repeats: the press
+      // that opened this menu must not also resume it.
+      if (e.repeat) return;
       if (confirm) setConfirm(null);
       else session.resume();
     };

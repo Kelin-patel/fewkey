@@ -17,10 +17,11 @@ from . import markdown as md
 from . import plots
 from .design import CHANNELS, DECODERS, KEY_COUNTS
 from .load import (
-    EXCLUSION_REASONS,
+    EXCLUSION_RULES,
     EXPORT_COLUMNS,
     analysis_tlx,
     analysis_trials,
+    exclusion_matches,
     load_logs,
     participant_completeness,
 )
@@ -217,8 +218,62 @@ def write_pointing(out_dir: Path, offline_csv: Path, ambiguity_csv: Path, phrase
 # ---------------------------------------------------------------------------
 
 
-def write_report(logs_dir: Path, out_dir: Path, offline_csv: Path, ambiguity_csv: Path, phrases_json: Path) -> Path:
-    data = load_logs(logs_dir)
+def exclusion_table(trials: pd.DataFrame, waived: tuple[str, ...] = ()) -> pd.DataFrame:
+    """One row per EXCLUSION_RULES entry: the trials it excludes (its first-applicable count), the
+    trials it matches at all, whether it was waived, and what it tests."""
+    matches = exclusion_matches(trials)
+    excluded = trials["exclusionReason"].value_counts()
+    return pd.DataFrame(
+        {
+            "reason": [r.reason for r in EXCLUSION_RULES],
+            "trials": [int(excluded.get(r.reason, 0)) for r in EXCLUSION_RULES],
+            "matching": [int(matches[r.reason].sum()) for r in EXCLUSION_RULES],
+            "waived": [r.reason in waived for r in EXCLUSION_RULES],
+            "rule": [r.description for r in EXCLUSION_RULES],
+        }
+    )
+
+
+def _pause_and_fallback_lines(t: pd.DataFrame) -> list[str]:
+    """Details behind the "paused" and "decoder_fallback" rules, over all trial rows."""
+    paused = t[t["paused"]]
+    lines = []
+    if len(paused):
+        reasons = paused["pauseReasons"].str.split("; ").explode().value_counts()
+        ms = paused["pausedMs"].dropna()
+        timing = (
+            f"; paused time per trial median {ms.median() / 1000:.1f} s, max {ms.max() / 1000:.1f} s"
+            + (f" ({len(paused) - len(ms)} not computable)" if len(ms) < len(paused) else "")
+            if len(ms) else "; paused time not computable"
+        )  # fmt: skip
+        lines.append(
+            f"Trials with a `pause` in their window: {len(paused)} (pause reasons: "
+            + ", ".join(f"{k} {v}" for k, v in reasons.items()) + f"){timing}. Paused time is part of S in WPM "
+            "(`pausedMs` in `trials.csv`)."
+        )  # fmt: skip
+    else:
+        lines.append("No trial contains a `pause` event.")
+    has_fallback = t["fallbacks"].fillna(0) > 0
+    is_llm = t["decoder"] == "llm"
+    fell_back = t[is_llm & has_fallback]
+    lines.append(
+        f"LLM-condition trials with decoder fallbacks: {len(fell_back)} of {int(is_llm.sum())} "
+        f"({int(fell_back['fallbacks'].sum())} fallback decodes in {fell_back['sessionId'].nunique()} sessions); "
+        f"n-gram trials with fallbacks (not excluded): {int((~is_llm & has_fallback).sum())}."
+    )
+    return lines
+
+
+def write_report(
+    logs_dir: Path,
+    out_dir: Path,
+    offline_csv: Path,
+    ambiguity_csv: Path,
+    phrases_json: Path,
+    include: tuple[str, ...] | list[str] = (),
+) -> Path:
+    """`include` waives exclusion rules (load.WAIVABLE_REASONS) for a robustness analysis."""
+    data = load_logs(logs_dir, include=include)
     if data.trials.empty:
         raise SystemExit(f"no trial logs found under {logs_dir}")
     w = _Writer(out_dir)
@@ -228,6 +283,9 @@ def write_report(logs_dir: Path, out_dir: Path, offline_csv: Path, ambiguity_csv
     if data.synthetic:
         w.add("> **SYNTHETIC DATA.** These logs were written by `fewkey_analysis synth`; the numbers test the "
               "pipeline and show what it reports. They are not study results.")  # fmt: skip
+    if data.waived:
+        w.add(f"> **ROBUSTNESS ANALYSIS.** Exclusion rules waived (`--include`): {', '.join(data.waived)}. The "
+              "trials they would exclude are analysed; the pre-registered analysis applies every rule.")  # fmt: skip
 
     # 1. Data --------------------------------------------------------------
     t, files, sessions = data.trials, data.files, data.sessions
@@ -272,17 +330,21 @@ def write_report(logs_dir: Path, out_dir: Path, offline_csv: Path, ambiguity_csv
     completeness = participant_completeness(t)
     trials, tlx = analysis_trials(data), analysis_tlx(data)
     keep = set(trials["participant"])
-    reasons = t["exclusionReason"].value_counts().reindex(EXCLUSION_REASONS, fill_value=0)
-    excl = pd.DataFrame({"reason": reasons.index, "trials": reasons.values})
+    excl = exclusion_table(t, data.waived)
     w.csv(excl, "exclusions")
     w.csv(completeness, "participants")
     dropped = completeness[completeness["excluded"]]
+    waived_kept = t["included"] & (t["exclusionFlags"] != "")
     w.add(
         "## 3. Exclusions (STUDY_PROTOCOL §7)",
-        "Each trial gets the first reason that applies; nothing else is removed. An attempt aborted by a "
-        "mid-trial recalibration counts as `recalibrated`; the runner then repeats the trial, and that complete "
-        f"second attempt is analysed ({int(((t['attempt'] > 1) & t['included']).sum())} such trials).",
-        md.table(excl),
+        "Each trial gets the first reason that applies (`trials`); `matching` counts every trial the rule "
+        "applies to, including those excluded by an earlier rule. Nothing else is removed. An attempt "
+        "interrupted by a recalibration is excluded as `recalibrated`; the runner re-runs the phrase, and the "
+        f"re-run (`attempt` ≥ 2) counts as a normal trial ({int(((t['attempt'] > 1) & t['included']).sum())} "
+        "included re-runs).",
+        md.table(excl.assign(waived=excl["waived"].map({True: "waived", False: ""}))),
+        *_pause_and_fallback_lines(t),
+        (f"Trials analysed only because a rule was waived: {int(waived_kept.sum())}." if data.waived else ""),
         (f"Participants with fewer than half of their test cells, reported separately and not analysed: "
          f"{', '.join(dropped['participant'])}." if len(dropped) else "No participant fell below half of the test cells."),  # fmt: skip
         f"**Analysis set: {len(trials)} test trials from {len(keep)} participants.**",

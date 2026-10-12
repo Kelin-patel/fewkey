@@ -210,6 +210,37 @@ describe('SessionView', () => {
     expect(logger.events().at(-1)).toMatchObject({ type: 'pause', reason: 'fullscreen_exit', step: 'block_intro' });
   });
 
+  it('keeps Esc for the pause menu in fullscreen with the Keyboard Lock API, and releases it at the summary', () => {
+    const lock = vi.fn(async (_codes?: string[]) => undefined);
+    const unlock = vi.fn();
+    Object.defineProperty(navigator, 'keyboard', { configurable: true, value: { lock, unlock } });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.documentElement });
+    try {
+      const { run, logger } = makeRun();
+      act(() => root.render(<SessionView run={run} onFinish={() => undefined} />)); // Start entered fullscreen
+      expect(lock).toHaveBeenCalledExactlyOnceWith(['Escape']);
+
+      press('Escape'); // reaches the page in fullscreen now
+      expect(container.querySelector('.fk-pause')?.textContent).toContain('Paused by the experimenter');
+      // Holding Esc (how Chrome leaves a keyboard-locked fullscreen) auto-repeats the key: the
+      // repeats must not resume the menu the first press opened.
+      for (let i = 0; i < 3; i++) {
+        act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true, bubbles: true })));
+      }
+      expect(container.querySelector('.fk-pause')).not.toBeNull();
+      expect(types(logger.events()).at(-1)).toBe('pause');
+      expect(unlock).not.toHaveBeenCalled(); // still locked while paused
+      click('End session…');
+      click('End session');
+      expect(text()).toContain('Session ended early');
+      expect(unlock).toHaveBeenCalledTimes(1); // Esc leaves fullscreen normally at the summary
+      expect(types(logger.events()).slice(-2)).toEqual(['pause', 'session_end']);
+    } finally {
+      Reflect.deleteProperty(navigator, 'keyboard');
+      Reflect.deleteProperty(document, 'fullscreenElement');
+    }
+  });
+
   it('stops a calibration while paused and starts it over on resume', async () => {
     const { run, sources } = makeRun(null, true);
     act(() => root.render(<SessionView run={run} onFinish={() => undefined} />));

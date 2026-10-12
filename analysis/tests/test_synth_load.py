@@ -19,7 +19,7 @@ from fewkey_analysis.load import (
 )
 from fewkey_analysis.metrics import TRIAL_METRIC_FIELDS, cross_check
 from fewkey_analysis.paths import PHRASES_JSON
-from fewkey_analysis.synth import generate_study, prepare_output
+from fewkey_analysis.synth import CHANNEL_MODELS, generate_study, prepare_output
 
 ELIGIBLE = json.loads(PHRASES_JSON.read_text(encoding="utf-8"))["eligible"]
 # server/fewkey_server/logs.py _FILE_NAME
@@ -91,9 +91,12 @@ def test_exclusions_are_explicit(synth_data):
     assert not participant_completeness(t)["excluded"].any()
 
 
+EXCLUSION_BASE = {"testMode": False, "practice": False, "skipped": False, "recalibrated": False, "completed": True,
+                  "paused": False, "decoder": "llm", "fallbacks": 0, "trackingLostFrac": 0.1, "wpm": 5.0}  # fmt: skip
+
+
 def test_mark_exclusions_order_and_tracking_threshold():
-    base = {"testMode": False, "practice": False, "skipped": False, "recalibrated": False, "completed": True,
-            "trackingLostFrac": 0.1, "wpm": 5.0}  # fmt: skip
+    base = EXCLUSION_BASE
     rows = pd.DataFrame(
         [
             base,
@@ -103,10 +106,20 @@ def test_mark_exclusions_order_and_tracking_threshold():
             {**base, "completed": False, "wpm": 0.0},
             {**base, "wpm": 0.0},
             {**base, "testMode": True, "practice": True},
+            {**base, "paused": True, "trackingLostFrac": 0.5},
+            {**base, "fallbacks": 2, "trackingLostFrac": 0.5},
+            {**base, "paused": True, "fallbacks": 1},
+            {**base, "decoder": "ngram", "fallbacks": 3},
+            {**base, "completed": False, "paused": True},
         ]
     )
-    reasons = [None if pd.isna(r) else r for r in mark_exclusions(rows)["exclusionReason"]]
-    assert reasons == [None, "tracking loss > 30%", None, "practice", "incomplete", "no entry", "test mode"]
+    marked = mark_exclusions(rows)
+    reasons = [None if pd.isna(r) else r for r in marked["exclusionReason"]]
+    assert reasons == [None, "tracking loss > 30%", None, "practice", "incomplete", "no entry", "test mode",
+                       "paused", "decoder_fallback", "paused", None, "incomplete"]  # fmt: skip
+    assert list(marked["included"]) == [r is None for r in reasons]
+    assert marked.at[9, "exclusionFlags"] == "paused; decoder_fallback"
+    assert marked.at[0, "exclusionFlags"] == "" and marked.at[10, "exclusionFlags"] == ""
 
 
 @pytest.fixture()
@@ -212,9 +225,11 @@ def test_generation_is_deterministic_and_refuses_foreign_dirs(tmp_path, make_con
 
 def test_recalibration_aborts_the_attempt_and_repeats_the_trial(tmp_path, make_config):
     """As the runner does: a mid-trial recalibration leaves an attempt without trial_end, then the
-    same trial runs again as attempt 2 (web/src/study/runner/session.ts)."""
-    cfg = make_config(participants=1, sessions=1, pointer_hz=2.0, skip_p=0.0, recalibrate_p=1.0,
-                      truncate_last_session=False)  # fmt: skip
+    same trial runs again as attempt 2 (web/src/study/runner/session.ts). Exclusion rule (a): the
+    interrupted attempt is excluded as "recalibrated", the re-run counts as a normal trial."""
+    calm = {ch: replace(m, long_loss_p=0.0) for ch, m in CHANNEL_MODELS.items()}  # no tracking_lost pauses
+    cfg = make_config(participants=1, sessions=1, pointer_hz=2.0, skip_p=0.0, recalibrate_p=1.0, pause_p=0.0,
+                      fallback_trial_p=0.0, channel_models=calm, truncate_last_session=False)  # fmt: skip
     generate_study(tmp_path / "logs", cfg)
     data = load_logs(tmp_path / "logs")
     t = data.trials
@@ -222,8 +237,11 @@ def test_recalibration_aborts_the_attempt_and_repeats_the_trial(tmp_path, make_c
     camera = t[(t["channel"] != "mouse") & (t["source"] == "trial upload")]
     assert len(aborted) == len(camera) == 38
     assert (aborted["attempt"] == 1).all() and (camera["attempt"] == 2).all()
+    assert aborted.index.str.endswith("|a1").all()
+    assert (aborted.loc[~aborted["practice"], "exclusionReason"] == "recalibrated").all()
     assert set(aborted["exclusionReason"]) <= {"practice", "recalibrated"}
     assert camera.loc[~camera["practice"], "included"].all()
+    assert camera["exclusionReason"].dropna().eq("practice").all()  # re-runs: only practice ones are excluded
     assert (t.loc[t["channel"] == "mouse", "attempt"] == 1).all()
     summary, _ = cross_check(data.logged, t)
     assert summary["mismatches"].sum() == 0

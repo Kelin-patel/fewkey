@@ -293,7 +293,7 @@ export interface GazeSource {
 
 ## Files and sources
 
-**Scratch files**, all under `<scratch>/`:
+**Scratch files**, all under `<research scratchpad, not included in the repo>/`:
 - **WebEyeTrack:**
   - `webeyetrack/package/` – npm 0.0.2 contents (README, `.d.ts`, bundle).
   - `webeyetrack/repo/` – main-branch source, examples, Python demo.

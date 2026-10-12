@@ -412,7 +412,7 @@ navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user',
 
 ## Files (scratch only)
 
-- `<scratch>/mediapipe/package/vision.d.ts` (the full 1.0.1 type definitions)
+- `<research scratchpad, not included in the repo>/mediapipe/package/vision.d.ts` (the full 1.0.1 type definitions)
 - `.../scratchpad/mptest/headmath.ts` (the pose math and 1€ filter with checks against the portrait test data; run with `node headmath.ts`)
 - `.../scratchpad/mptest/sweep.ts` (the 1€ parameter sweep)
 - `.../scratchpad/mptest/portrait_expected_face_geometry.pbtxt` (MediaPipe test data used for the convention checks)

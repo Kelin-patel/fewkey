@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChannelKind, Point } from '../core/types.ts';
@@ -134,6 +134,57 @@ describe('TypingSurface', () => {
     expect(container.querySelector('.fk-surface__paused')).toBeNull();
     act(() => root.render(<TypingSurface {...props} paused />));
     expect(container.querySelector('.fk-surface__paused')?.textContent).toBe('Paused');
+  });
+
+  it('free typing: the next text’s surface ignores Done while the pointer still rests on it (regression: empty Dones every 2 dwells)', async () => {
+    // FreeTypingTexts remounts the surface (a new key) after every Done, with the same source.
+    const texts: string[] = [];
+    const decoder = createFakeDecoder(LAYOUT, { latencyMs: 0 });
+    function Texts() {
+      const [index, setIndex] = useState(0);
+      return (
+        <TypingSurface
+          key={index}
+          source={source}
+          layout={LAYOUT}
+          decoder={decoder}
+          dwell={DWELL}
+          display={DISPLAY}
+          showCursor
+          sound={false}
+          onDone={(text) => {
+            texts.push(text);
+            setIndex((i) => i + 1);
+          }}
+        />
+      );
+    }
+    act(() => root.render(<Texts />));
+    const g = computeKeyboardGeometry({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }, 5, undefined, DISPLAY);
+    const done = rectCenter(g.controls.done);
+    const away = rectCenter(g.textPanel); // not dwellable
+    const doneMs = DWELL.lockOnMs + 2 * DWELL.dwellMs + 100; // lock-on + Done's double dwell
+
+    // Composer actions settle asynchronously: flush them after every frame.
+    let t = 0;
+    const holdAsync = async (p: Point, ms: number) => {
+      for (const end = t + ms; t < end; t += 16) {
+        await act(async () => {
+          source.emit(p, t);
+          frame(t);
+        });
+      }
+    };
+
+    await holdAsync(away, 100);
+    await holdAsync(done, doneMs);
+    expect(texts).toEqual(['']); // the next text's surface is now mounted under the resting pointer
+    await holdAsync(done, 3000); // without the guard: another empty Done every ~2 dwells
+    expect(texts).toEqual(['']);
+
+    await holdAsync(away, 100); // leaving Done once re-enables it
+    await holdAsync(done, doneMs);
+    expect(texts).toEqual(['', '']);
   });
 
   it('rejects a decoder built for another layout', () => {

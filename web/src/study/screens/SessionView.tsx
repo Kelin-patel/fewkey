@@ -1,8 +1,9 @@
 /**
  * A running session: the screen of the current step, the pause menu and the upload badge, plus
  * the session-wide effects:
- *  - experimenter hotkeys (Esc pause menu, F fullscreen) and automatic pauses: fullscreen left
- *    (any step), the source lost or failed for more than 2 s (trials, unless the autopilot types);
+ *  - experimenter hotkeys (Esc pause menu, F fullscreen; in fullscreen Esc is kept for the page
+ *    with the Keyboard Lock API where available) and automatic pauses: fullscreen left (any
+ *    step), the source lost or failed for more than 2 s (trials, unless the autopilot types);
  *  - resource lifetimes: the block's source is stopped and the decoder dropped at a break, at a
  *    block intro (after a skipped block), at the summary and on unmount (SessionResources.release
  *    is idempotent and StrictMode-safe);
@@ -18,7 +19,7 @@ import { BreakScreen } from './BreakScreen.tsx';
 import { ChannelSetupScreen } from './ChannelSetupScreen.tsx';
 import { ConditionIntroScreen } from './ConditionIntroScreen.tsx';
 import { PauseMenu } from './PauseMenu.tsx';
-import { useFullscreenAutoPause, useLeaveGuard, useSourceAutoPause, useStudyHotkeys } from './sessionControls.ts';
+import { useEscapeKeyLock, useFullscreenAutoPause, useLeaveGuard, useSourceAutoPause, useStudyHotkeys } from './sessionControls.ts';
 import { blockSource, type StudyRun } from './studyRun.ts';
 import { SummaryScreen } from './SummaryScreen.tsx';
 import { TlxScreen } from './TlxScreen.tsx';
@@ -39,6 +40,7 @@ export function SessionView({ run, onFinish }: { run: StudyRun; onFinish(): void
   const finished = step.kind === 'summary';
 
   useStudyHotkeys(session);
+  useEscapeKeyLock(!finished);
   useFullscreenAutoPause(session, !finished && !isPaused);
   useLeaveGuard(session, !finished);
   const trialSource = step.kind === 'trial' ? blockSource(run, step.blockIndex) : null;
