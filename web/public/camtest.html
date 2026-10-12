@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Camera Test</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; padding: 24px; font: 18px/1.5 system-ui, sans-serif; background: #111; color: #eee; }
+    h1 { font-size: 28px; margin: 0 0 8px; }
+    button { font: inherit; font-size: 20px; padding: 12px 22px; border-radius: 8px; border: 0; background: #4ea1ff; color: #000; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #status { font-size: 22px; margin: 16px 0; padding: 12px 16px; border-radius: 8px; background: #222; }
+    .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+    .tile { background: #1c1c1c; border-radius: 8px; padding: 12px; width: 360px; }
+    .tile video { width: 100%; aspect-ratio: 16 / 9; background: #000; transform: scaleX(-1); }
+    .ok { color: #7ee787; }
+    .bad { color: #ff7b72; }
+    pre { white-space: pre-wrap; font-size: 13px; color: #aaa; }
+  </style>
+</head>
+<body>
+  <h1>Camera test</h1>
+  <p>
+    Close other FewKey tabs first, so the camera is free. Then click the button. It tries every camera
+    for a few seconds and sends a short text report (camera names, frame counts and brightness, no
+    images) to the FewKey server.
+  </p>
+  <button id="go">Test cameras</button>
+  <div id="status">Not started.</div>
+  <div class="grid" id="tiles"></div>
+  <pre id="out"></pre>
+
+  <script type="module">
+    // Standalone diagnostic: which camera does the browser pick, and does each camera deliver frames?
+    const $ = (id) => document.getElementById(id);
+    const report = {
+      when: new Date().toISOString(),
+      userAgent: navigator.userAgent,
+      brave: Boolean(navigator.brave),
+      secureContext: globalThis.isSecureContext,
+      probes: [],
+      devices: [],
+    };
+    const setStatus = (msg, cls = '') => {
+      $('status').textContent = msg;
+      $('status').className = cls;
+    };
+    const show = () => ($('out').textContent = JSON.stringify(report, null, 2));
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function countFrames(video, ms) {
+      let frames = 0;
+      if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+        let running = true;
+        const cb = () => {
+          frames++;
+          if (running) video.requestVideoFrameCallback(cb);
+        };
+        video.requestVideoFrameCallback(cb);
+        await sleep(ms);
+        running = false;
+      } else {
+        let last = -1;
+        const iv = setInterval(() => {
+          if (video.currentTime !== last) {
+            frames++;
+            last = video.currentTime;
+          }
+        }, 10);
+        await sleep(ms);
+        clearInterval(iv);
+      }
+      return frames;
+    }
+
+    function meanBrightness(video) {
+      if (!video.videoWidth) return null;
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 36;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(video, 0, 0, 64, 36);
+      const d = g.getImageData(0, 0, 64, 36).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      return Math.round(sum / (d.length / 4));
+    }
+
+    async function probe(title, constraints) {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      const head = document.createElement('div');
+      head.textContent = title;
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.autoplay = true;
+      const res = document.createElement('div');
+      tile.append(head, video, res);
+      $('tiles').append(tile);
+
+      const r = { title };
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const track = stream.getVideoTracks()[0];
+        r.label = track?.label ?? null;
+        r.settings = track?.getSettings ? track.getSettings() : null;
+        r.trackState = track?.readyState ?? null;
+        r.trackMuted = track?.muted ?? null;
+        video.srcObject = stream;
+        try {
+          await video.play();
+          r.play = 'ok';
+        } catch (e) {
+          r.play = `${e.name}: ${e.message}`;
+        }
+        r.framesIn3s = await countFrames(video, 3000);
+        r.videoSize = `${video.videoWidth}x${video.videoHeight}`;
+        r.brightness = meanBrightness(video);
+        r.trackStateAfter = track?.readyState ?? null;
+        r.trackMutedAfter = track?.muted ?? null;
+      } catch (e) {
+        r.error = `${e.name}: ${e.message}`;
+      }
+      r.good = (r.framesIn3s ?? 0) > 10 && (r.brightness ?? 0) > 15;
+      res.className = r.good ? 'ok' : 'bad';
+      res.textContent = r.error
+        ? `Error: ${r.error}`
+        : `${r.good ? 'Works' : 'No usable video'}: ${r.label}, ${r.videoSize}, ` +
+          `${r.framesIn3s} frames in 3 s, brightness ${r.brightness ?? 'n/a'}`;
+      report.probes.push(r);
+      show();
+      stream?.getTracks().forEach((t) => t.stop());
+      await sleep(300);
+      return r;
+    }
+
+    $('go').addEventListener('click', async () => {
+      $('go').disabled = true;
+      $('tiles').innerHTML = '';
+      report.probes = [];
+      report.devices = [];
+      setStatus('Testing the default camera (what FewKey uses now)…');
+      await probe('Default camera (what FewKey uses now)', {
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      });
+      let devices = [];
+      try {
+        devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+        report.devices = devices.map((d) => d.label || '(no label)');
+      } catch (e) {
+        report.enumerateError = `${e.name}: ${e.message}`;
+      }
+      show();
+      for (const [i, d] of devices.entries()) {
+        setStatus(`Testing camera ${i + 1} of ${devices.length}: ${d.label || '(no label)'}…`);
+        await probe(`Camera ${i + 1}: ${d.label || '(no label)'}`, {
+          audio: false,
+          video: { deviceId: { exact: d.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+      }
+      setStatus('Sending the report to the FewKey server…');
+      try {
+        const resp = await fetch('/api/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ participantId: 'DIAG', session: 0, kind: 'camtest', name: null, payload: report }),
+        });
+        setStatus(
+          resp.ok ? 'Done. Report sent.' : `Report not sent (HTTP ${resp.status}). Copy the text below instead.`,
+          resp.ok ? 'ok' : 'bad',
+        );
+      } catch (e) {
+        setStatus(`Report not sent (${e.message}). Copy the text below instead.`, 'bad');
+      }
+      $('go').disabled = false;
+    });
+  </script>
+</body>
+</html>

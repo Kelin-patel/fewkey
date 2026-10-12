@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>App Camera Test</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; padding: 24px; font: 18px/1.5 system-ui, sans-serif; background: #111; color: #eee; }
+    h1 { font-size: 28px; margin: 0 0 8px; }
+    button { font: inherit; font-size: 20px; padding: 12px 22px; border-radius: 8px; border: 0; background: #4ea1ff; color: #000; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #status { font-size: 22px; margin: 16px 0; padding: 12px 16px; border-radius: 8px; background: #222; }
+    .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+    .box { background: #1c1c1c; border-radius: 8px; padding: 12px; }
+    #raw { width: 320px; aspect-ratio: 16 / 9; background: #000; transform: scaleX(-1); }
+    .ok { color: #7ee787; }
+    .bad { color: #ff7b72; }
+    pre { white-space: pre-wrap; font-size: 13px; color: #aaa; }
+  </style>
+</head>
+<body>
+  <h1>App camera test</h1>
+  <p>
+    Close other FewKey tabs first. Click the button and sit facing the screen for about 15 seconds.
+    It runs FewKey's own camera, head tracker and preview code and sends a short text report (no images)
+    to the FewKey server.
+  </p>
+  <button id="go">Run app test</button>
+  <div id="status">Not started.</div>
+  <div class="row">
+    <div class="box">Shared camera stream (plain video)<br /><video id="raw" muted playsinline autoplay></video></div>
+    <div class="box">FewKey preview component<div id="preview"></div></div>
+  </div>
+  <pre id="out"></pre>
+
+  <script type="module">
+    // Diagnostic: exercise the app's real modules (CameraHub, HeadSource, SourcePreview) in order and
+    // record where the pipeline stops. Served by the Vite dev server only (not part of the build).
+    import { cameraHub } from '/src/input/camera.ts';
+    import { createSource } from '/src/input/createSource.ts';
+    import { SourcePreview } from '/src/input/SourcePreview.tsx';
+    import { createElement } from 'react';
+    import { createRoot } from 'react-dom/client';
+
+    const $ = (id) => document.getElementById(id);
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const report = { when: new Date().toISOString(), userAgent: navigator.userAgent, steps: [] };
+    const show = () => ($('out').textContent = JSON.stringify(report, null, 2));
+    const step = (name, data) => {
+      report.steps.push({ name, t: Math.round(performance.now()), ...data });
+      show();
+    };
+    const setStatus = (msg, cls = '') => {
+      $('status').textContent = msg;
+      $('status').className = cls;
+    };
+    const errText = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+    const safe = (fn) => {
+      try {
+        return fn();
+      } catch (e) {
+        return `threw ${errText(e)}`;
+      }
+    };
+
+    window.addEventListener('error', (e) => step('window.error', { message: e.message }));
+    window.addEventListener('unhandledrejection', (e) => step('unhandledrejection', { reason: errText(e.reason) }));
+
+    $('go').addEventListener('click', async () => {
+      $('go').disabled = true;
+      report.steps = [];
+      const offState = cameraHub.onState((state, detail) => step('cameraHub.state', { state, detail }));
+
+      // 1. CameraHub on its own.
+      setStatus('Step 1 of 3: opening the camera through CameraHub…');
+      let frames = 0;
+      const offFrame = cameraHub.onFrame(() => frames++);
+      try {
+        const video = await cameraHub.acquire();
+        step('acquire resolved', {
+          hubState: cameraHub.state,
+          videoReadyState: video.readyState,
+          videoSize: `${video.videoWidth}x${video.videoHeight}`,
+          hasStream: Boolean(cameraHub.stream),
+          tracks: cameraHub.stream?.getVideoTracks().map((t) => ({ label: t.label, state: t.readyState, muted: t.muted })),
+          settings: safe(() => cameraHub.settings()),
+        });
+        const raw = $('raw');
+        raw.srcObject = cameraHub.stream;
+        await raw.play().catch((e) => step('raw.play failed', { error: errText(e) }));
+      } catch (e) {
+        step('acquire rejected', { error: errText(e), hubState: cameraHub.state, detail: cameraHub.stateDetail });
+      }
+      await sleep(3000);
+      step('after 3 s', {
+        hubFramesIn3s: frames,
+        hubState: cameraHub.state,
+        detail: cameraHub.stateDetail,
+        rawVideoSize: `${$('raw').videoWidth}x${$('raw').videoHeight}`,
+        hubInfo: safe(() => cameraHub.info()),
+      });
+
+      // 2. HeadSource (MediaPipe) plus the real SourcePreview component.
+      setStatus('Step 2 of 3: starting the head tracker (MediaPipe)… keep facing the screen.');
+      const head = createSource('head');
+      const offStatus = head.onStatus((status, detail) => step('head.status', { status, detail }));
+      let samples = 0;
+      let valid = 0;
+      const offSample = head.subscribe((s) => {
+        samples++;
+        if (s.valid) valid++;
+      });
+      const root = createRoot($('preview'));
+      root.render(createElement(SourcePreview, { source: head, width: 320 }));
+      try {
+        const t0 = performance.now();
+        await head.start();
+        step('head.start resolved', { ms: Math.round(performance.now() - t0), status: head.status() });
+      } catch (e) {
+        step('head.start rejected', { error: errText(e), status: head.status(), message: head.statusMessage?.() });
+      }
+      setStatus('Step 3 of 3: tracking for 8 seconds… move your head a little.');
+      await sleep(8000);
+      const previewVideo = document.querySelector('#preview video');
+      step('after tracking', {
+        status: head.status(),
+        message: head.statusMessage?.(),
+        samples,
+        validSamples: valid,
+        pose: safe(() => head.getPose()),
+        info: safe(() => head.info()),
+        previewVideo: previewVideo
+          ? {
+              hasSrcObject: Boolean(previewVideo.srcObject),
+              sameStream: previewVideo.srcObject === cameraHub.stream,
+              readyState: previewVideo.readyState,
+              paused: previewVideo.paused,
+              size: `${previewVideo.videoWidth}x${previewVideo.videoHeight}`,
+              cssSize: `${previewVideo.clientWidth}x${previewVideo.clientHeight}`,
+            }
+          : 'no <video> element in the preview',
+        previewText: $('preview').textContent,
+      });
+
+      // Clean up.
+      offSample();
+      offStatus();
+      head.stop();
+      root.unmount();
+      offFrame();
+      offState();
+      $('raw').srcObject = null;
+      cameraHub.release();
+
+      setStatus('Sending the report to the FewKey server…');
+      try {
+        const resp = await fetch('/api/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ participantId: 'DIAG', session: 0, kind: 'apptest', name: null, payload: report }),
+        });
+        setStatus(
+          resp.ok ? 'Done. Report sent.' : `Report not sent (HTTP ${resp.status}). Copy the text below instead.`,
+          resp.ok ? 'ok' : 'bad',
+        );
+      } catch (e) {
+        setStatus(`Report not sent (${errText(e)}). Copy the text below instead.`, 'bad');
+      }
+      $('go').disabled = false;
+    });
+  </script>
+</body>
+</html>

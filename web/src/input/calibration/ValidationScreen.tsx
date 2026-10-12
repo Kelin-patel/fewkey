@@ -9,7 +9,8 @@
  * The result card recommends Accept when meanErrPx < acceptPx and every point got at least
  * MIN_POINT_SAMPLES valid samples, otherwise Recalibrate. Both buttons stay available so the
  * experimenter can override; the retry limit belongs to the study runner. Keys: Enter = Accept,
- * R = Recalibrate. The cursor is hidden while targets are shown.
+ * R = Recalibrate. For head and gaze the cursor is hidden while targets are shown (open-loop
+ * accuracy); for the mouse the system cursor stays visible.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChannelKind, DisplayGeometry, Point, PointerSource, ValidationReport } from '../../core/types.ts';
@@ -134,8 +135,11 @@ export function ValidationScreen({
   }, [report, decide]);
 
   if (phase.kind !== 'result') {
+    // Head and gaze are measured open loop (no cursor to steer onto the dot). The mouse *is* its
+    // own pointer, so its system cursor stays visible; without it the user cannot aim at all.
+    const overlayClass = channel === 'mouse' ? 'fk-cal-overlay fk-cal-show-cursor' : 'fk-cal-overlay';
     return (
-      <div className="fk-cal-overlay" role="dialog" aria-modal="true" aria-label="Validation">
+      <div className={overlayClass} role="dialog" aria-modal="true" aria-label="Validation">
         {phase.kind === 'intro' ? (
           <div className="fk-cal-message">
             <h2 className="fk-cal-title">Accuracy check</h2>

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PointerSample, PointerSource, ValidationReport } from '../../core/types.ts';
+import type { ChannelKind, PointerSample, PointerSource, ValidationReport } from '../../core/types.ts';
 import { pxToDeg } from '../../core/units.ts';
 import { ValidationScreen } from './ValidationScreen.tsx';
 
@@ -75,14 +75,14 @@ async function advance(ms: number) {
 }
 const key = (k: string) => act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: k })));
 
-function render(acceptPx = 50, display = DISPLAY) {
+function render(acceptPx = 50, display = DISPLAY, channel: ChannelKind = 'gaze') {
   const onAccept = vi.fn();
   const onRecalibrate = vi.fn();
   act(() =>
     root.render(
       <ValidationScreen
         source={src}
-        channel="gaze"
+        channel={channel}
         display={display}
         acceptPx={acceptPx}
         onAccept={onAccept}
@@ -94,6 +94,18 @@ function render(acceptPx = 50, display = DISPLAY) {
 }
 
 describe('ValidationScreen', () => {
+  it('keeps the system cursor visible while measuring the mouse, but hides it for head and gaze', async () => {
+    render(50, DISPLAY, 'mouse');
+    await advance(2000);
+    expect(container.querySelector('.fk-cal-dot-core')).not.toBeNull();
+    expect(container.querySelector('.fk-cal-overlay')!.className).toContain('fk-cal-show-cursor');
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(50, DISPLAY, 'head');
+    await advance(2000);
+    expect(container.querySelector('.fk-cal-overlay')!.className).not.toContain('fk-cal-show-cursor');
+  });
+
   it('measures 5 points (centre first) and accepts with Enter exactly once', async () => {
     const { onAccept, onRecalibrate } = render();
     await advance(2000);
