@@ -101,6 +101,7 @@ export function ChannelSetupScreen({ run, step, pos, paused }: StepScreenProps<C
         channel={source.kind}
         display={display}
         acceptPx={acceptPx}
+        showPointer={config.app.cursorVisible[source.kind]}
         onAccept={(report) => {
           session.recordValidation(pos, report, true);
           dispatch({ type: 'validation_accepted' });

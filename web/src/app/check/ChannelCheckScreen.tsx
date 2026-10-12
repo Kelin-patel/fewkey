@@ -1,7 +1,9 @@
 /**
  * Channel check (#/check): start one pointer source, watch the camera preview and the cursor
  * over a target grid, calibrate, run the accuracy check, re-centre head pointing. Nothing is
- * logged. The source is stopped on Stop, on a channel change and when leaving the screen.
+ * logged unless the experimenter presses "Send diagnostics", which uploads a text-only snapshot
+ * (source info, last calibration summary, last accuracy check) to /api/logs as participant DIAG.
+ * The source is stopped on Stop, on a channel change and when leaving the screen.
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import {
@@ -62,7 +64,34 @@ export function ChannelCheckScreen() {
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [, refreshDiagnostics] = useReducer((n: number) => n + 1, 0);
+  const [sendNote, setSendNote] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
+
+  const sendDiagnostics = async () => {
+    setSendNote('Sending…');
+    const payload = {
+      when: new Date().toISOString(),
+      channel: kind,
+      status,
+      info: source ? source.info() : null,
+      calibration,
+      validation: report,
+      acceptPx,
+      display: settings.display,
+      viewport,
+      userAgent: navigator.userAgent,
+    };
+    try {
+      const resp = await fetch('/api/logs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ participantId: 'DIAG', session: 0, kind: 'check', name: kind, payload }),
+      });
+      setSendNote(resp.ok ? 'Diagnostics sent.' : `Not sent (HTTP ${resp.status}).`);
+    } catch (err) {
+      setSendNote(`Not sent (${err instanceof Error ? err.message : String(err)}).`);
+    }
+  };
 
   const acceptPx = useMemo(
     () => validationAcceptPx(viewport, geometryOptionsFrom(settings), settings.display),
@@ -131,6 +160,7 @@ export function ChannelCheckScreen() {
         channel={source.kind}
         display={settings.display}
         acceptPx={acceptPx}
+        showPointer={settings.cursorVisible[source.kind]}
         onAccept={(r) => {
           setReport(r);
           setMode('idle');
@@ -257,7 +287,16 @@ export function ChannelCheckScreen() {
             <summary>Diagnostics</summary>
             <button type="button" className="fk-btn fk-btn--small" onClick={refreshDiagnostics} disabled={!source}>
               Refresh
+            </button>{' '}
+            <button
+              type="button"
+              className="fk-btn fk-btn--small"
+              onClick={() => void sendDiagnostics()}
+              disabled={!source && !calibration && !report}
+            >
+              Send diagnostics
             </button>
+            {sendNote && <span className="fk-muted"> {sendNote}</span>}
             <pre className="fk-pre">{source ? JSON.stringify(source.info(), null, 2) : 'No source running.'}</pre>
           </details>
         </section>

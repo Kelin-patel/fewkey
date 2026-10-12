@@ -89,6 +89,10 @@ difficulty, and decoder ambiguity, which affects disambiguation cost? Does that 
 Same as session 1 in the mirrored order. Skip consent and the tutorial, and add a final preference questionnaire.
 
 ### Rules during the study
+- **What validation measures.** Validation uses the same feedback as typing.
+  - **Head:** the head cursor is visible, so the participant steers it onto each dot. This measures how
+    steadily they can hold a target.
+  - **Gaze:** no cursor is shown. This measures the raw tracker offset.
 - **Calibration quality.** If validation fails (mean error at least 1/3 of the smallest control's side), recalibrate,
   at most twice. If it still fails, accept the result and note it. The validation report is logged either way.
 - **Drift.** Every phrase starts with a centred **Start** target. A drift above 1.5° is corrected automatically and logged.

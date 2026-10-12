@@ -9,12 +9,17 @@
  * The result card recommends Accept when meanErrPx < acceptPx and every point got at least
  * MIN_POINT_SAMPLES valid samples, otherwise Recalibrate. Both buttons stay available so the
  * experimenter can override; the retry limit belongs to the study runner. Keys: Enter = Accept,
- * R = Recalibrate. For head and gaze the cursor is hidden while targets are shown (open-loop
- * accuracy); for the mouse the system cursor stays visible.
+ * R = Recalibrate.
+ *
+ * Feedback matches typing: the pointer is drawn while targets are shown when `showPointer` is set
+ * (head, whose cursor is visible while typing), so accuracy measures how well the user can hold
+ * the cursor on a target. Without it (gaze, no cursor while typing) the check is open loop and
+ * measures the raw tracker offset. The mouse always keeps its system cursor.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChannelKind, DisplayGeometry, Point, PointerSource, ValidationReport } from '../../core/types.ts';
 import { pxToDeg } from '../../core/units.ts';
+import { PointerCursor } from '../../dwell/PointerCursor.tsx';
 import {
   buildValidationReport,
   MIN_POINT_SAMPLES,
@@ -39,6 +44,12 @@ export interface ValidationScreenProps {
   settleMs?: number;
   /** Default 1000 ms. */
   collectMs?: number;
+  /**
+   * Draw the pointer while targets are shown (closed loop). Pass the channel's typing-time cursor
+   * visibility (settings.cursorVisible). Default: true for head, false for gaze. Ignored for the
+   * mouse, which always shows its system cursor.
+   */
+  showPointer?: boolean;
 }
 
 const INTRO_MS = 2000;
@@ -59,8 +70,11 @@ export function ValidationScreen({
   onRecalibrate,
   settleMs = VALIDATION_TIMING.settleMs,
   collectMs = VALIDATION_TIMING.collectMs,
+  showPointer = channel === 'head',
 }: ValidationScreenProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'intro' });
+  const drawPointer = channel !== 'mouse' && showPointer;
+  const cursorShown = channel === 'mouse' || showPointer;
   const onAcceptRef = useRef(onAccept);
   const onRecalibrateRef = useRef(onRecalibrate);
   useEffect(() => {
@@ -96,7 +110,7 @@ export function ValidationScreen({
         }
         points.push(win.result());
       }
-      const report = buildValidationReport(points, channel, geometry);
+      const report: ValidationReport = { ...buildValidationReport(points, channel, geometry), cursorShown };
       const sparsePoints = report.points.filter((p) => p.n < MIN_POINT_SAMPLES).length;
       const passed = sparsePoints === 0 && report.meanErrPx < acceptPx;
       setPhase({ kind: 'result', report, passed, sparsePoints, viewport: vp });
@@ -106,7 +120,7 @@ export function ValidationScreen({
       if (!signal.aborted) console.error('[ValidationScreen]', err);
     });
     return () => ac.abort();
-  }, [source, channel, pxPerCm, viewingDistanceCm, acceptPx, settleMs, collectMs]);
+  }, [source, channel, pxPerCm, viewingDistanceCm, acceptPx, settleMs, collectMs, cursorShown]);
 
   // Exactly one decision per result card (a key press and a click must not both fire).
   const report = phase.kind === 'result' ? phase.report : null;
@@ -135,8 +149,8 @@ export function ValidationScreen({
   }, [report, decide]);
 
   if (phase.kind !== 'result') {
-    // Head and gaze are measured open loop (no cursor to steer onto the dot). The mouse *is* its
-    // own pointer, so its system cursor stays visible; without it the user cannot aim at all.
+    // The mouse *is* its own pointer, so its system cursor stays visible; head draws its pointer
+    // when showPointer is set; gaze is measured open loop (see the header comment).
     const overlayClass = channel === 'mouse' ? 'fk-cal-overlay fk-cal-show-cursor' : 'fk-cal-overlay';
     return (
       <div className={overlayClass} role="dialog" aria-modal="true" aria-label="Validation">
@@ -155,6 +169,7 @@ export function ValidationScreen({
             <TargetDot key={phase.index} at={phase.target} shrinkMs={settleMs} />
           </>
         )}
+        {drawPointer && <PointerCursor getSample={() => source.latest()} />}
       </div>
     );
   }

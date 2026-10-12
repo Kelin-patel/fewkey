@@ -106,6 +106,24 @@ describe('ValidationScreen', () => {
     expect(container.querySelector('.fk-cal-overlay')!.className).not.toContain('fk-cal-show-cursor');
   });
 
+  it('validates head closed loop (pointer drawn) and gaze open loop, and records it in the report', async () => {
+    const head = render(50, DISPLAY, 'head');
+    await advance(2000);
+    expect(container.querySelector('[data-testid="pointer-cursor"]')).not.toBeNull();
+    await advance(1700 * 5);
+    key('Enter');
+    expect((head.onAccept.mock.calls[0][0] as ValidationReport).cursorShown).toBe(true);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    const gaze = render(50, DISPLAY, 'gaze');
+    await advance(2000);
+    expect(container.querySelector('[data-testid="pointer-cursor"]')).toBeNull();
+    await advance(1700 * 5);
+    key('Enter');
+    expect((gaze.onAccept.mock.calls[0][0] as ValidationReport).cursorShown).toBe(false);
+  });
+
   it('measures 5 points (centre first) and accepts with Enter exactly once', async () => {
     const { onAccept, onRecalibrate } = render();
     await advance(2000);

@@ -560,3 +560,12 @@ one conflicts with an earlier section, this section wins.
   Every trial keeps a row with its first matching rule (`exclusionReason`) and all matching rules
   (`exclusionFlags`). `report --include paused decoder_fallback` is the labelled robustness run with those two
   rules waived. STUDY_PROTOCOL §7 is the experimenter-facing version.
+- **§5 Validation feedback matches typing.** The pointer is visible during validation exactly when it is visible
+  while typing (`settings.cursorVisible`):
+  - **closed loop for mouse and head.** The mouse keeps its system cursor; head draws its pointer. Accuracy
+    then measures how well the user can hold the cursor on a target.
+  - **open loop for gaze.** Accuracy is the raw tracker offset.
+
+  `ValidationReport.cursorShown` records which, and the analysis carries it as `valCursorShown`. This was
+  changed after the live head test: a blind head validation measured 3.2° against a 1.56° threshold, a test
+  stricter than the typing task it is meant to qualify.

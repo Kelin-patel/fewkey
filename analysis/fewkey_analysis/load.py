@@ -220,6 +220,8 @@ def _validation_fields(report: dict) -> dict:
         "valMeanErrDeg": err,
         "valMeanSdDeg": sd,
         "sigmaDeg": sigma,
+        # Closed loop (cursor shown: mouse, head) vs open loop (gaze); None in logs that predate it.
+        "valCursorShown": report.get("cursorShown"),
     }
 
 

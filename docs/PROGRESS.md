@@ -1,6 +1,6 @@
 # FewKey: status and remaining work
 
-_Last updated 2026-10-11._
+_Last updated 2026-10-12. Paused in the middle of the live webcam check; see "Resume here" below._
 
 ## Status
 
@@ -22,10 +22,56 @@ The software is complete. Everything that can be checked without a participant a
 Test suites on a clean clone: web 646 vitest tests (67 files) plus `npm run typecheck` and `oxlint`; server 81
 pytest tests; analysis 59 pytest tests (one is skipped until `npm run ambiguity` has been run).
 
+## Resume here (live webcam check, paused 2026-10-12)
+
+**Git state:**
+- `main` is at `ff36b9f`.
+- Branch `camera-diagnostics` holds two more commits, not yet merged into `main`:
+  - `4503491`: the mouse-validation cursor and the camera test pages;
+  - the latest commit: closed-loop head validation, `ValidationReport.cursorShown`, the "Send diagnostics"
+    button in Channel check, and docs.
+- To merge: `git switch main && git merge --ff-only camera-diagnostics`.
+
+**Restart the servers** in two terminals:
+
+```bash
+cd server
+uv run python -m fewkey_server
+```
+
+```bash
+cd web
+npm run dev
+```
+
+**Use Brave or Chrome at http://localhost:5173**, not an embedded browser panel, which may block the camera.
+
+**Findings so far** (user's laptop, Brave, sitting about 40 cm away; the display setting still assumes 60 cm):
+- **Camera:** the default is "FHD Camera" at 30 fps. Brave does not expose the IR camera. An "OBS Virtual Camera"
+  also exists. MediaPipe runs on the GPU at about 20 fps with about 9 ms inference.
+- **Head, open-loop validation (old behaviour):** accuracy 3.21°, precision 0.92°. It failed the 1.56° threshold.
+  This is why validation was changed to closed loop.
+- **Head, closed-loop validation:** accuracy 1.35°, precision 1.18°. It passed (threshold 90 px = 1.56°).
+  - The calibration fit residual was **248 px RMS**, which is high.
+  - Precision is somewhat shaky for the 8-key layout.
+- **Gaze (open loop):** accuracy 1.64° (95 px), median 0.94°, precision 0.52°. It just missed the 90 px threshold;
+  one or two edge points are off.
+
+**Next steps:**
+1. Head: Calibrate, then Validate, then **Send diagnostics** (Channel check → Diagnostics). Read
+   `data/logs/DIAG/S0/*_check_head.json` to see the per-dot calibration data and find the cause of the 248 px fit
+   residual: dot timing (head arrives after the 700 ms settle?), eye/head mismatch, or the mapping itself.
+   Consider a longer head settle time or a calibration with the cursor visible.
+2. Gaze: Send diagnostics after a validation, to see which point misses.
+3. Free typing with Head and with Gaze (5 keys, LLM): does an 800 ms dwell feel right? Is the cursor shaky
+   (lower the 1€ `minCutoff`) or laggy (raise `beta`)?
+4. Set the real viewing distance in Settings (the tracker estimated about 40 cm).
+5. Merge `camera-diagnostics` into `main` (fast-forward).
+6. Delete `data/logs/DIAG/` (diagnostic uploads) before the real study.
+
 ## What remains (in order)
 
-1. **Commit** the working tree. The last finishing changes (Esc keyboard lock, head calibration range check,
-   analysis exclusion rules, docs) are not committed yet.
+1. **Finish the webcam check** (see "Resume here" above), then commit and merge.
 2. **IRB.** Ask the course instructor whether a class project at Stony Brook needs IRB review or an exemption.
    Prepare the consent form from STUDY_PROTOCOL §6, including the MediaPipe telemetry note.
 3. **Webcam pilot.** Follow the checklist in STUDY_PROTOCOL §9 ("How to run a pilot session"). The items only a

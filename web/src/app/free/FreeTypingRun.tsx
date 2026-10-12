@@ -110,6 +110,7 @@ export function FreeTypingRun({ config, settings, onText, onExit }: FreeTypingRu
         channel={config.channel}
         display={settings.display}
         acceptPx={validationAcceptPx(viewport, geometryOptions, settings.display)}
+        showPointer={settings.cursorVisible[config.channel]}
         onAccept={() => setStage('typing')}
         onRecalibrate={() => setStage('calibrating')}
       />

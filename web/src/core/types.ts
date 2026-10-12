@@ -117,6 +117,11 @@ export interface ValidationReport {
   /** Converted with the session's DisplayGeometry. */
   meanErrDeg: number;
   meanSdDeg: number;
+  /**
+   * Whether the pointer was visible while the targets were shown. Validation uses the same
+   * feedback as typing: closed loop (cursor shown) for mouse and head, open loop for gaze.
+   */
+  cursorShown?: boolean;
 }
 
 // ---------------------------------------------------------------------------
