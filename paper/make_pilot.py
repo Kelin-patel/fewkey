@@ -18,7 +18,7 @@ from fewkey_analysis import plots
 from fewkey_analysis.design import KEY_COUNTS
 
 HERE = Path(__file__).resolve().parent
-CHANNELS = ["mouse", "head"]  # the gaze block was skipped (see the report, §5.3)
+CHANNELS = ["mouse", "head"]  # the channels of the pilot (report, §5.4)
 
 
 @plots._styled

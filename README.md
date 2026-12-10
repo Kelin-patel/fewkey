@@ -2,14 +2,14 @@
 
 **CSE 518 Foundations of Human-Computer Interaction, Fall 2026, Stony Brook University.**
 
-Webcam gaze and head tracking are off by 2–5°, which forces hands-free keyboards to use big keys and long dwell
+Webcam head tracking is off by several degrees, which forces hands-free keyboards to use big keys and long dwell
 times. FewKey works from the other side of the problem. It shrinks the keyboard to **3, 5 or 8 large letter-group
 keys** and passes the resulting ambiguity to a decoder. The decoder is either a trie-based **n-gram** baseline or a
 local **LLM** that picks the most probable word for the ambiguous key sequence, given the sentence so far.
 
 The repository contains:
-- the full interactive system (head and mouse pointing; webcam gaze is experimental, see Status);
-- a within-subjects **study harness**: 3 channels × 3 key counts × 2 decoders × 2 sessions, with Williams
+- the full interactive system, with webcam head pointing and the mouse as a reference;
+- a within-subjects **study harness**: pointing channel × 3 key counts × 2 decoders × 2 sessions, with Williams
   counterbalancing, logging and NASA-TLX;
 - offline decoder simulations;
 - a Python analysis pipeline, including an entry-rate model to look for the target-count vs. ambiguity
@@ -18,7 +18,7 @@ The repository contains:
 ```
  ┌─────────────── browser (web/) ────────────────┐        ┌──── server/ (Python, GPU) ────┐
  │ pointer source ─► 1€ filter ─► DwellEngine     │  /api  │ FastAPI                        │
- │  mouse | head (MediaPipe) | gaze (WebEyeTrack) │ ─────► │  /api/score  SmolLM2-1.7B     │
+ │  head (MediaPipe) | mouse                      │ ─────► │  /api/score  SmolLM2-1.7B     │
  │ letter keys ─► Composer ─► Decoder (n-gram|LLM)│        │  /api/logs   data/logs/…json   │
  │ study runner ─► SessionLogger ─► IndexedDB     │        └────────────────────────────────┘
  └────────────────────────────────────────────────┘
@@ -119,7 +119,7 @@ Requirements:
 - Windows, macOS or Linux, with Node 24.15 or newer (or Node 22.22+; vitest 5 and jsdom 30 need one of these),
   Python 3.14 and [uv](https://docs.astral.sh/uv/).
 - An NVIDIA GPU is recommended. The server falls back to a small CPU model without one.
-- Chrome, with a webcam for the head and gaze channels.
+- Chrome, with a webcam for head pointing.
 
 **Source data (`data/raw/`, not committed).** Download these files into `data/raw/`:
 - `count_1w.txt` and `count_2w.txt` from <https://norvig.com/ngrams/>;
@@ -128,7 +128,7 @@ Requirements:
 
 The generated `web/public/data/lexicon.json` and `phrases.json` are committed, so the app, the tests and the
 analysis run without `data/raw/`. It is needed only to rebuild them (`npm run data`) and for the server benchmark.
-The MediaPipe face model and the WebEyeTrack weights are committed under `web/public/`.
+The MediaPipe face model and the other model weights are committed under `web/public/`.
 
 ```bash
 cd web
@@ -174,7 +174,7 @@ cannot load MediaPipe.
 Open <http://localhost:5173> in Chrome. The app has these pages:
 - **Settings:** run the credit-card display calibration once per laptop, and set the viewing distance.
 - **Free typing:** try any channel × key count × decoder.
-- **Channel check:** calibrate and validate head or gaze tracking, and see the live cursor.
+- **Channel check:** calibrate and validate head tracking, and see the live cursor.
 - **Run study:** the full counterbalanced protocol. Follow `docs/STUDY_PROTOCOL.md`. For dry runs, the experimenter
   test options offer *mouse for all channels*, *autopilot* (a simulated typist), a *reduced protocol* and a subset of
   channels. Any of them marks the session as a test, and the analysis excludes it.
@@ -226,22 +226,18 @@ data and a webcam pilot.
 - **Head pointing works end to end.** In a one-session pilot by the author (N = 1, so a feasibility check rather
   than a user study), head pointing reached 6.3 WPM over 24 test phrases with error-free final text, 88% of the
   mouse's speed, and 3 keys were its fastest layout (7.4 WPM). Validation accuracy was 1.35°.
-- **Eye gaze is experimental.** The WebEyeTrack channel is implemented and passes validation, but it is not yet
-  reliable enough for dwell typing, so the pilot skipped the gaze block. Making it usable is the next step.
 
 The course report, with the pilot results, is in `paper/` (`FewKey_report.pdf`). What remains before the full study
-(gaze, 1€ and dwell tuning, the IRB check) is listed in `docs/PROGRESS.md`; `docs/STUDY_PROTOCOL.md` §9 has the pilot
+(1€ and dwell tuning, the IRB check) is listed in `docs/PROGRESS.md`; `docs/STUDY_PROTOCOL.md` §9 has the pilot
 checklist.
 
 ## Practical notes
 
 - **Webcam quality.** Turn off Windows Studio Effects (auto framing, eye contact) and give Chrome the high-performance
   GPU. Use frontal lighting and sit about 60 cm from the screen.
-- **The gaze channel needs internet.** WebEyeTrack 0.0.2 loads MediaPipe's WASM from jsDelivr. The app must be served
-  at the domain root.
 - **Telemetry and privacy.** MediaPipe tasks-vision sends anonymous usage metrics (timings, not images) to Google;
   disclose this in consent materials. No camera frames are stored or transmitted by FewKey. The LLM runs locally.
-- **Dependency audit.** `npm audit` flags mathjs and argparse, which arrive through webeyetrack and tfjs. They do not
+- **Dependency audit.** `npm audit` flags mathjs and argparse, which arrive as transitive dependencies. They do not
   process untrusted input here.
 
 ## Credits and licences
