@@ -94,11 +94,13 @@ holds a group of letters, so a sequence of key presses is ambiguous: on the 3-ke
 language model can decode such 3-key input surprisingly well, at about 12% word error [9]. Nobody has yet tested
 this trade-off with real hands-free pointing, where every missed key costs time.</p>
 <figure class="w85">
-<img src="figures/keyboard3.jpg" alt="The FewKey 3-key keyboard: three large letter-group keys, a text panel, and Delete, Accept, Next and Done controls">
-<figcaption><b>Fig. 1.</b> FewKey's 3-key keyboard. The whole alphabet sits on three large keys (a–g, h–o, p–z), each
-many degrees wide, so an imprecise head pointer can hit them reliably. The user dwells on one key per letter, the
-local language model shows the most likely word in the text panel, and four constant controls (<i>Delete</i>,
-<i>Accept</i>, <i>Next</i>, <i>Done</i>) edit the text. The status pill shows that the local model is ready.</figcaption>
+<img src="figures/fewkey_typing.png" alt="FewKey typing 'it is very windy today' on three keys, with 'today' ranked first among 20 matching words">
+<figcaption><b>Fig. 1.</b> FewKey's 3-key keyboard while typing "it is very windy today". The whole alphabet sits on
+three large keys (a–g, h–o, p–z), each many degrees wide, so an imprecise head pointer can hit them reliably. The
+user dwells on one key per letter; the text panel shows the target phrase, the text so far, and the words that match
+the current keys, ranked by the local language model ("today" first of 20). Four constant controls (<i>Delete</i>,
+<i>Accept</i>, <i>Next</i>, <i>Done</i>) edit the text; here the pointer is dwelling on <i>Accept</i>. For this
+screenshot the keyboard was driven by the app's built-in simulated typist.</figcaption>
 </figure>
 <p>FewKey asks one research question: <b>fewer, bigger keys are easier to hit, but every press is more ambiguous;
 where is the sweet spot, and how does it depend on pointing precision and on the decoder?</b></p>
