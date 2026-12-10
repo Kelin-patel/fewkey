@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { SETTINGS_LIMITS, updateSettings, type AppSettings } from '../../core/settings.ts';
-import { CHANNELS, DECODERS, KEY_COUNTS, type KeyCount } from '../../core/types.ts';
+import { DECODERS, KEY_COUNTS, UI_CHANNELS, type KeyCount } from '../../core/types.ts';
 import { DEFAULT_LAYOUT, getLayout, keyCountOf, layoutsForKeyCount } from '../../keyboard/layouts.ts';
 import { CHANNEL_LABELS } from '../channel.ts';
 import { NumberInput } from '../components/NumberInput.tsx';
@@ -36,7 +36,7 @@ export function FreeTypingOptions({ choices, settings, onChange, onStart }: Free
         <Segmented
           label="Channel"
           value={choices.channel}
-          options={CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABELS[c] }))}
+          options={UI_CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABELS[c] }))}
           onChange={(channel) => set({ channel })}
         />
         {camera && (

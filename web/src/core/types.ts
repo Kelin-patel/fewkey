@@ -43,6 +43,8 @@ export type DecoderKind = 'ngram' | 'llm';
 export type KeyCount = 3 | 5 | 8;
 
 export const CHANNELS: readonly ChannelKind[] = ['mouse', 'head', 'gaze'];
+/** The channels the interface offers for selection (free typing, channel check, settings, study test options). */
+export const UI_CHANNELS: readonly ChannelKind[] = ['mouse', 'head'];
 export const DECODERS: readonly DecoderKind[] = ['ngram', 'llm'];
 export const KEY_COUNTS: readonly KeyCount[] = [3, 5, 8];
 

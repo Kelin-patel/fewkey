@@ -8,7 +8,7 @@ import {
   type AppSettings,
   type GeometryOverrides,
 } from '../../core/settings.ts';
-import { CHANNELS, type ChannelKind } from '../../core/types.ts';
+import { UI_CHANNELS, type ChannelKind } from '../../core/types.ts';
 import { degToPx } from '../../core/units.ts';
 import { sounds } from '../../dwell/sounds.ts';
 import { DEFAULT_GEOMETRY_OPTIONS } from '../../keyboard/geometry.ts';
@@ -111,10 +111,10 @@ export function SettingsScreen() {
             </span>
           )}
         </Row>
-        <Row label="Pointer cursor" hint="Gaze cursors are hidden by default: a visible gaze cursor draws the eyes after it.">
+        <Row label="Pointer cursor" hint="Show or hide the pointer cursor for each channel.">
           {(id) => (
             <span className="fk-inline" id={id}>
-              {CHANNELS.map((c: ChannelKind) => (
+              {UI_CHANNELS.map((c: ChannelKind) => (
                 <label key={c} className="fk-check">
                   <input
                     type="checkbox"
@@ -147,7 +147,7 @@ export function SettingsScreen() {
         <Row label="Dwell time for free typing (ms)" hint="The study protocol sets its own dwell time.">
           {(id) => (
             <span className="fk-inline" id={id}>
-              {CHANNELS.map((c) => (
+              {UI_CHANNELS.map((c) => (
                 <label key={c} className="fk-check">
                   {CHANNEL_LABELS[c]}
                   <NumberInput

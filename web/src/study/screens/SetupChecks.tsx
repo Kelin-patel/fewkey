@@ -84,7 +84,7 @@ export function CameraCheck() {
   return (
     <section className="fk-card fk-section" aria-labelledby="setup-camera">
       <h2 id="setup-camera">Camera</h2>
-      <p className="fk-muted">The head and gaze channels use the webcam. Check that the face is well lit and centred.</p>
+      <p className="fk-muted">Head pointing uses the webcam. Check that the face is well lit and centred.</p>
       <button type="button" className="fk-btn" aria-pressed={open} onClick={() => setOpen((o) => !o)}>
         {open ? 'Close the camera' : 'Check camera'}
       </button>

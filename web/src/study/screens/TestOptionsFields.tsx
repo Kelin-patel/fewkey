@@ -1,5 +1,5 @@
 import { CHANNEL_LABELS } from '../../app/channel.ts';
-import { CHANNELS } from '../../core/types.ts';
+import { UI_CHANNELS } from '../../core/types.ts';
 import { isTestMode, type TestOptions } from '../runner/setup.ts';
 
 export interface TestOptionsFieldsProps {
@@ -31,7 +31,7 @@ export function TestOptionsFields({ value, autopilotDwellMs, onChange }: TestOpt
         </label>
         <fieldset className="fk-setup__channels">
           <legend>Channels</legend>
-          {CHANNELS.map((c) => (
+          {UI_CHANNELS.map((c) => (
             <label key={c} className="fk-check">
               <input
                 type="checkbox"

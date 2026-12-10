@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  CHANNELS,
+  UI_CHANNELS,
   type ChannelKind,
   type PointerSource,
   type SourceStatus,
@@ -182,7 +182,7 @@ export function ChannelCheckScreen() {
             <Segmented
               label="Channel"
               value={kind}
-              options={CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABELS[c] }))}
+              options={UI_CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABELS[c] }))}
               onChange={(c) => {
                 stop();
                 setKind(c);

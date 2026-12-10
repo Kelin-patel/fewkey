@@ -24,7 +24,7 @@ export function HomeScreen() {
         <div>
           <h1 className="fk-home__title">FewKey</h1>
           <p className="fk-home__lead">
-            Hands-free text entry with a few large dwell keys. Point with the mouse, your head or your gaze at 3, 5 or 8
+            Hands-free text entry with a few large dwell keys. Point with your head or the mouse at 3, 5 or 8
             letter-group keys; an n-gram or a large-language-model decoder turns the key sequence into words.
           </p>
         </div>
