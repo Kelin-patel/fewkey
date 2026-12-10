@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FewKey: Trading Target Count for LLM Decoding in Hands-Free Webcam Typing</title>
+<style>
+  @page { size: Letter; margin: 0.75in 0.7in 0.8in; }
+  html { font-family: "Times New Roman", Times, serif; font-size: 9.6pt; line-height: 1.32; color: #111; }
+  body { margin: 0; }
+  header { text-align: center; margin-bottom: 14pt; }
+  h1.title { font-family: Arial, Helvetica, sans-serif; font-size: 17pt; line-height: 1.2; margin: 0 0 8pt; }
+  .authors { font-size: 11pt; margin: 0; }
+  .affil { font-size: 9.5pt; margin: 2pt 0 0; color: #333; }
+  .abstract { margin: 12pt 0 4pt; text-align: justify; }
+  .abstract b, .kw b { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; }
+  .kw { margin: 4pt 0 12pt; font-size: 9pt; }
+  main { column-count: 2; column-gap: 0.3in; text-align: justify; hyphens: auto; }
+  h2 { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; margin: 10pt 0 4pt; text-transform: uppercase; letter-spacing: 0.2pt; break-after: avoid; }
+  h3 { font-family: Arial, Helvetica, sans-serif; font-size: 9.6pt; margin: 8pt 0 3pt; break-after: avoid; }
+  p { margin: 0 0 5pt; }
+  ul, ol { margin: 0 0 5pt; padding-left: 14pt; }
+  li { margin-bottom: 2pt; }
+  figure { margin: 6pt 0 8pt; break-inside: avoid; }
+  figure img { width: 100%; display: block; }
+  figcaption { font-size: 8.6pt; line-height: 1.25; margin-top: 3pt; text-align: left; }
+  figcaption b { font-family: Arial, Helvetica, sans-serif; }
+  figure.wide { column-span: all; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.4pt; margin: 2pt 0 2pt; break-inside: avoid; }
+  th, td { padding: 1.6pt 3pt; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { border-top: 1pt solid #000; border-bottom: 0.6pt solid #000; font-family: Arial, Helvetica, sans-serif; font-weight: 700; font-size: 7.8pt; }
+  tbody tr:last-child td { border-bottom: 1pt solid #000; }
+  .tcap { font-size: 8.6pt; margin: 6pt 0 2pt; break-after: avoid; }
+  .tcap b { font-family: Arial, Helvetica, sans-serif; }
+  .tbl { break-inside: avoid; margin-bottom: 8pt; }
+  tr.sep td { border-top: 0.5pt solid #999; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 8.6pt; }
+  .refs { font-size: 8.3pt; line-height: 1.25; padding-left: 16pt; }
+  .refs li { margin-bottom: 2.5pt; }
+  .note { font-size: 8.4pt; color: #333; }
+  .keys { display: flex; gap: 3pt; margin: 3pt 0 6pt; }
+  .keys span { flex: 1; text-align: center; font-family: Consolas, monospace; font-size: 8.2pt; padding: 2pt 0; border: 0.6pt solid #555; border-radius: 2pt; background: #f2f2f2; }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="title">FewKey: Trading Target Count for LLM Decoding<br>in Hands-Free Webcam Typing</h1>
+  <p class="authors">Kelinkumar Ketankumar Patel</p>
+  <p class="affil">Department of Computer Science, Stony Brook University · CSE 518 Foundations of Human-Computer Interaction, Fall 2026</p>
+  <div class="abstract">
+    <b>ABSTRACT.</b> Webcam-based eye and head tracking turns any laptop into a hands-free input device, but its
+    pointing error of 2–5° forces on-screen keyboards to use large keys and long dwell times, and dwell typing on a full
+    keyboard stays slow. FewKey approaches the problem from the input side instead of the tracker side: it shrinks the
+    keyboard to 3, 5 or 8 large letter-group keys that are easy to hit with an imprecise pointer, and resolves the
+    resulting ambiguity with a decoder. We built a browser-based prototype around webcam head pointing with MediaPipe
+    (with the mouse as a ceiling and an experimental webcam-gaze channel), a dwell-selection engine, and two
+    decoders: a bigram baseline and a small language model (SmolLM2-1.7B) that runs locally and ranks candidate words
+    from the sentence so far in about 36 ms. In an offline replay of 478 standard phrases, the LLM decoder raised top-1
+    word accuracy on the 3-key layout from 72.9% to 88.1% and lowered word error from 27.1% to 11.9%. A pointing model
+    predicts that, with the LLM, the best key count moves from 5 to 3 once pointing error exceeds about 1.4°. On a
+    commodity laptop webcam, head pointing reached 1.35° accuracy. In a single-participant pilot by the author
+    (24 test phrases), head pointing reached 6.3 WPM with error-free final text, 88% of the mouse's speed, and 3 keys
+    were its fastest layout (7.4 WPM); the LLM cut <i>Next</i> presses per word from 0.47 to 0.09. Webcam gaze is
+    implemented but was not yet reliable enough for dwell typing. We describe the system, the rationale and the
+    12-participant within-subjects study that the prototype is ready to run.
+  </div>
+  <p class="kw"><b>KEYWORDS.</b> Text entry; hands-free interaction; eye typing; head pointing; dwell selection; ambiguous
+    keyboards; large language models; accessibility.</p>
+</header>
+
+<main>
+<h2>1 Introduction</h2>
+<p>People who cannot use their hands, temporarily or permanently, need other ways to enter text. Dedicated eye
+trackers support gaze typing well, but they cost hundreds to thousands of dollars. Almost every laptop already has a
+webcam, and recent browser-based trackers estimate gaze or head direction from it with no extra hardware [4, 10]. The
+catch is precision: webcam gaze and head pointing typically miss by 2–5° of visual angle [4], several times the
+error of an infrared tracker. On a conventional on-screen QWERTY keyboard, whose keys span 1–2°, this produces
+constant mis-selections. Designers compensate with large keys and long dwell times, and novice dwell typing on a full
+keyboard runs at roughly 5–10 words per minute (WPM) [15].</p>
+<p>Most research attacks this problem on the tracker side, by building better gaze estimators [9]. FewKey takes the
+opposite approach: <i>make the targets few and big, and let a language model work out the word</i>. With only 3,
+5 or 8 keys, each key is many degrees wide and easy to hit with an imprecise pointer. Each key, however, holds a
+group of letters, so a sequence of key presses is ambiguous: on the 3-key layout, <i>the</i>, <i>she</i>,
+<i>pie</i>, <i>via</i> and <i>pig</i> all produce the same key sequence. Kimura recently showed offline that a large
+language model can decode such 3-key input surprisingly well, at about 12% word error [11]. Nobody has yet tested
+this trade-off with real people pointing hands-free, where every missed key costs time.</p>
+<p>FewKey asks one research question: <b>fewer, bigger keys are easier to hit, but every press is more ambiguous;
+where is the sweet spot, and does it depend on the input channel and the decoder?</b> This report makes four
+contributions:</p>
+<ol>
+  <li>An open-source, browser-based prototype that combines webcam head pointing (plus mouse pointing and an
+    experimental gaze channel), dwell selection, 3/5/8-key ambiguous layouts, and a local LLM decoder that is fast
+    enough for interactive use (§3).</li>
+  <li>A model of the trade-off that combines hit probability under Gaussian pointing error with measured decoder
+    ambiguity, and predicts where the best key count changes (§4).</li>
+  <li>An offline evaluation of both decoders on 478 standard phrases, a measurement of tracking accuracy on a
+    commodity webcam, and a single-participant pilot of the full pipeline with head and mouse pointing (§5).</li>
+  <li>A complete, counterbalanced 12-participant study harness with logging and analysis code, ready for the full
+    user study (§5.4, §6).</li>
+</ol>
+
+<h2>2 Related Work</h2>
+<h3>Gaze and head typing</h3>
+<p>Dwell-based eye typing selects a key when the gaze rests on it for a fixed time. Majaranta et al. showed that
+users become much faster when they can shorten the dwell time as they learn [15], and open-source tools such as
+OptiKey [17] bring dwell keyboards to commodity eye trackers. Head pointing maps head rotation to a cursor and is a
+common alternative when gaze tracking is unreliable. With webcams, MediaPipe's Face Landmarker estimates 478 facial
+landmarks and the head pose in real time on a laptop GPU [10], and WebEyeTrack adapts a lightweight gaze network to
+each user with few-shot calibration inside the browser [4]. HiFiGaze improves webcam gaze accuracy using knowledge of
+the screen content, but needs a high-resolution camera [9]. FewKey is complementary: it accepts the tracker's error
+and changes the keyboard instead.</p>
+<h3>Ambiguous keyboards</h3>
+<p>Keyboards with fewer keys than letters date back to T9 on phone keypads. Gong and Tarasewich optimised
+<i>alphabetically constrained</i> groupings, which keep letters in alphabetical order so novices can find them, for
+any number of keys [6]; follow-up work improved how the candidate words are ordered [7]. FewKey uses their groupings for
+3, 5 and 8 keys. Ambiguity is usually resolved with word frequencies or n-gram models [2, 7].</p>
+<h3>LLM decoding of noisy input</h3>
+<p>Large language models now decode noisy or ambiguous text input. Ma et al. used an LLM to decode imprecise
+smartphone typing [13], and KeySense decodes ten-finger typing on commodity touchscreens with an LLM [12]. Closest to
+FewKey, Kimura decoded sentences typed on only three keys with an LLM in an offline simulation and reported about 12%
+word error [11]. These systems assume precise touch input or perfect key presses; FewKey studies the combination of
+ambiguous keys with imprecise, hands-free pointing and dwell selection.</p>
+
+<h2>3 The FewKey System</h2>
+<p>FewKey is a web application (TypeScript, React, Vite) with a local Python server for the language model and log
+storage. Everything runs on the user's laptop; no camera frames leave the browser. Figure 1 shows the pipeline.</p>
+<figure>
+<svg viewBox="0 0 340 128" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif" font-size="8.2">
+  <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#333"/></marker></defs>
+  <g fill="#f3f3f3" stroke="#444" stroke-width="0.7">
+    <rect x="2" y="6" width="74" height="44" rx="3"/>
+    <rect x="94" y="6" width="68" height="44" rx="3"/>
+    <rect x="180" y="6" width="70" height="44" rx="3"/>
+    <rect x="268" y="6" width="70" height="44" rx="3"/>
+    <rect x="94" y="76" width="156" height="44" rx="3"/>
+    <rect x="268" y="76" width="70" height="44" rx="3"/>
+  </g>
+  <g text-anchor="middle" fill="#111">
+    <text x="39" y="20" font-weight="700">1 · Point</text>
+    <text x="39" y="31">head | mouse | (gaze)</text>
+    <text x="39" y="42">→ screen point</text>
+    <text x="128" y="20" font-weight="700">Calibrate + filter</text>
+    <text x="128" y="31">9-point mapping</text>
+    <text x="128" y="42">1€ filter</text>
+    <text x="215" y="20" font-weight="700">2 · Dwell</text>
+    <text x="215" y="31">800 ms on a key</text>
+    <text x="215" y="42">→ key id</text>
+    <text x="303" y="20" font-weight="700">Composer</text>
+    <text x="303" y="31">key-code sequence</text>
+    <text x="303" y="42">e.g. 3·2·1</text>
+    <text x="172" y="90" font-weight="700">3 · Decode (n-gram | LLM)</text>
+    <text x="172" y="101">trie lookup → ≤200 candidates →</text>
+    <text x="172" y="112">rank with sentence context</text>
+    <text x="303" y="90" font-weight="700">Text panel</text>
+    <text x="303" y="101">Accept · Next</text>
+    <text x="303" y="112">Delete · Done</text>
+  </g>
+  <g stroke="#333" stroke-width="0.9" fill="none" marker-end="url(#ah)">
+    <path d="M76,28 L92,28"/><path d="M162,28 L178,28"/><path d="M250,28 L266,28"/>
+    <path d="M303,50 L303,62 L172,62 L172,74"/><path d="M250,98 L266,98"/>
+  </g>
+</svg>
+<figcaption><b>Figure 1.</b> The FewKey pipeline. A pointer (head, mouse, or experimental gaze) dwells on a letter-group key;
+the composer accumulates an ambiguous key-code sequence; a decoder ranks the dictionary words that match it; the user
+accepts the top word or cycles with Next.</figcaption>
+</figure>
+
+<h3>3.1 Pointing channels</h3>
+<p><b>Head pointing.</b> MediaPipe Face Landmarker [10] runs on the GPU in the browser and returns a facial
+transformation matrix for each frame, from which FewKey extracts head yaw and pitch. A 9-point calibration fits an
+affine least-squares map from (yaw, pitch) to screen coordinates; calibration is rejected if the user's head moved
+less than 3° horizontally or 2° vertically across the dots, which would make the map unstable. <b>Mouse.</b> The
+mouse gives an upper bound on performance with near-perfect pointing. <b>Gaze (experimental).</b> WebEyeTrack [4]
+runs in its own Web Worker so the interface stays smooth. FewKey disables the library's Kalman filter and
+personalises the network with one few-shot adaptation over the 9 calibration points. The gaze channel is complete
+in code but was not yet reliable enough for dwell typing in the pilot (§5.3), so this report focuses on head
+pointing.</p>
+<p>All channels are smoothed with the 1€ filter [3], which removes jitter when the pointer is still and stays
+responsive when it moves (head: minimum cut-off 0.5 Hz, β = 0.1, in degrees; gaze: 0.7 Hz, β = 0.01, in pixels).
+After calibration, a 9-point validation measures accuracy (mean offset) and precision (sample spread) in degrees of
+visual angle, using a credit-card display calibration and the viewing distance. A channel is accepted when its accuracy is
+below 90 px (about 1.6° at the measured geometry). Head validation is closed-loop (the cursor is visible, as when typing); gaze validation is
+open-loop, because a visible gaze cursor distracts the eyes.</p>
+
+<h3>3.2 Dwell selection</h3>
+<p>A key is selected when the pointer rests on it. The dwell engine adds a 150 ms lock-on before progress starts, so
+a pointer sweeping across keys does not select them; a dwell time of 800 ms for every channel (inside the recommended
+ranges for webcam gaze and head pointing); a 600 ms grace period that keeps progress through brief slips off a key;
+0.75° hysteresis at key borders; and a 300 ms refractory period after each selection. Staying on a key repeats it,
+which is needed because consecutive letters of a word often share a key. Hit areas tile the gaps between keys, so no
+part of the keyboard is dead space. A progress ring and a click sound give feedback.</p>
+
+<h3>3.3 Ambiguous keyboards</h3>
+<p>FewKey uses Gong and Tarasewich's alphabetically constrained groupings [5]:</p>
+<div class="keys"><span>abcdefg</span><span>hijklmno</span><span>pqrstuvwxyz</span></div>
+<div class="keys"><span>abcd</span><span>efghij</span><span>klmno</span><span>pqrs</span><span>tuvwxyz</span></div>
+<div class="keys"><span>abcd</span><span>efg</span><span>hijkl</span><span>mn</span><span>o</span><span>pqrs</span><span>tuv</span><span>wxyz</span></div>
+<p>Letter keys sit at the top of the screen (Figure 2; one row for 3 and 5 keys, a 4×2 grid for 8), above a non-selectable text
+panel and four constant controls: <i>Delete</i>, <i>Accept</i>, <i>Next</i> and <i>Done</i> (which needs a double
+dwell). At 60 cm on a 1920×1080 laptop screen, a 3-key letter target spans 11.0°×9.3°, a 5-key target
+6.7°×9.3°, and an 8-key target 8.3°×4.8°. The user types a word one key per letter; the decoder's top candidate is
+shown in the text panel, <i>Next</i> cycles through the alternatives, <i>Accept</i> commits the word, and
+<i>Delete</i> removes the last key (or re-opens the previous word).</p>
+<figure>
+<img src="figures/keyboard3.jpg" alt="The FewKey 3-key keyboard: three large letter-group keys, a text panel, and Delete, Accept, Next and Done controls">
+<figcaption><b>Figure 2.</b> The 3-key FewKey keyboard in free-typing mode: three letter-group keys, the text panel
+that shows the decoded word, and the four controls (<i>Done</i> needs a double dwell). The status pill shows the local
+LLM is ready.</figcaption>
+</figure>
+
+<h3>3.4 Decoders</h3>
+<p>Both decoders share a 50,000-word lexicon built from Norvig's Google Web Trillion Word Corpus counts [16] and a
+trie that returns every word that matches a key-code sequence. <b>The n-gram baseline</b> ranks these candidates with
+a bigram model with stupid back-off (α = 0.4) [2], the classic approach of predictive text. <b>The LLM decoder</b>
+takes the 200 best n-gram candidates and asks the local server to score each one as the continuation of the sentence
+committed so far, using SmolLM2-1.7B [1] in bfloat16 on the GPU. To make this interactive, the server packs all
+candidates into a single forward pass with a tree-shaped attention mask, so the shared context is computed once: 200
+candidates are scored in about 36 ms (95th percentile) on an RTX 5070 Ti laptop GPU. The client caches results and
+prefetches the candidates for the next likely key while the user is still dwelling. If the server is slow or
+unreachable, the decoder falls back to the n-gram ranking and logs the fallback.</p>
+
+<h3>3.5 Study harness</h3>
+<p>The app includes the complete study procedure: participant setup, display calibration, per-channel calibration and
+validation, drift correction on a start target before each phrase, the trials, a pause menu, automatic pauses on
+tracking loss, the Raw NASA-TLX after each condition [8], and a summary. Every event is time-stamped, stored in the
+browser (IndexedDB) and uploaded to the server as JSON. A Python pipeline recomputes every metric from the raw events,
+cross-checks it against the app, applies pre-registered exclusion rules, and fits the statistical models.</p>
+
+<h2>4 Rationale: Modelling the Trade-off</h2>
+<p>The design rests on two opposing effects. By Fitts' law [5], larger targets are faster and more reliable to hit;
+with Gaussian pointing error σ per axis, the probability of landing in a w×h target is
+erf(w/(2√2σ))·erf(h/(2√2σ)). With fewer keys, however, more words share a key code, so the decoder ranks the
+intended word lower and the user needs more <i>Next</i> presses. We quantified ambiguity on the 50,000-word lexicon:
+the frequency-weighted share of words that are ranked first among words with the same code (with no context) is
+65% for the 3-key layout, 86% for 5 keys and 93% for 8 keys.</p>
+<p>We combined both effects in a model of entry rate: each letter costs a dwell (plus lock-on), each miss costs a
+<i>Delete</i> and a new attempt, and each word costs its expected number of <i>Next</i> presses (measured from the
+decoders in §5.1) plus an <i>Accept</i>. Figure 3 shows the predicted WPM as pointing error grows. With precise
+pointing and the LLM, all three layouts are predicted to reach about 9 WPM. As σ grows, the large keys win. With the n-gram decoder,
+3 keys become best only beyond σ ≈ 2.4°. With the LLM decoder, the crossover moves down to σ ≈ 1.4°, because the
+LLM removes most of the 3-key layout's ambiguity penalty. This is FewKey's central prediction: <b>a stronger decoder
+makes fewer, bigger keys worthwhile at the pointing errors that webcams actually produce</b>.</p>
+<figure class="wide">
+<img src="figures/pointing_sweet_spot.png" alt="Predicted WPM against pointing error for 3, 5 and 8 keys under three decoders">
+<figcaption><b>Figure 3.</b> Predicted entry rate against per-axis pointing error σ for 3, 5 and 8 keys, for a
+context-free unigram decoder, the n-gram decoder and the LLM decoder. The strip on top marks the best key count. With
+the LLM, 3 keys become best from σ ≈ 1.4° (n-gram: 2.4°).</figcaption>
+</figure>
+
+<h2>5 Evaluation</h2>
+<h3>5.1 Offline decoder simulation</h3>
+<p><b>Method.</b> We replayed both decoders with perfect key presses over the 478 phrases of MacKenzie and
+Soukoreff's phrase set [14] whose words are all in the lexicon. For each word we gave the decoder the correct key
+sequence and the correct preceding words, and recorded the rank of the intended word. We report top-1 accuracy, the
+expected number of <i>Next</i> presses per word, and word error rate (WER) when the top-1 word is always committed.</p>
+<div class="tbl">
+<p class="tcap"><b>Table 1.</b> Offline decoding with perfect key presses (478 phrases). WER: top-1 committed with the
+correct history; E[Next]: mean rank of the intended word (0 = first).</p>
+<table>
+<thead><tr><th>Keys</th><th>Decoder</th><th>Top-1 %</th><th>Top-3 %</th><th>E[Next]</th><th>WER %</th><th>Phrase acc. %</th></tr></thead>
+<tbody>
+<tr><td>3</td><td>n-gram</td><td>72.9</td><td>89.2</td><td>1.14</td><td>27.1</td><td>21.8</td></tr>
+<tr><td>3</td><td>LLM</td><td><b>88.1</b></td><td><b>97.0</b></td><td><b>0.33</b></td><td><b>11.9</b></td><td><b>46.0</b></td></tr>
+<tr><td>5</td><td>n-gram</td><td>89.8</td><td>98.4</td><td>0.19</td><td>10.2</td><td>55.2</td></tr>
+<tr><td>5</td><td>LLM</td><td><b>95.3</b></td><td><b>99.5</b></td><td><b>0.07</b></td><td><b>4.7</b></td><td><b>76.4</b></td></tr>
+<tr><td>8</td><td>n-gram</td><td>95.5</td><td>99.5</td><td>0.07</td><td>4.5</td><td>78.2</td></tr>
+<tr><td>8</td><td>LLM</td><td><b>98.0</b></td><td><b>99.9</b></td><td><b>0.03</b></td><td><b>2.0</b></td><td><b>89.8</b></td></tr>
+</tbody>
+</table>
+</div>
+<p><b>Results.</b> The LLM improved every layout, and the gain was largest where ambiguity is highest (Table 1,
+Figure 4). On 3 keys it raised top-1 accuracy from 72.9% to 88.1%, cut word error from 27.1% to 11.9%, and cut the
+expected <i>Next</i> presses per word by more than two thirds. The 11.9% WER on 3 keys matches the roughly 12% that
+Kimura reported with a much larger cloud model [11], although our model has only 1.7 billion parameters and runs
+locally. With the LLM, 5 keys (95.3%) nearly reached the n-gram decoder on 8 keys (95.5%). We also compared the ACD
+groupings with even splits of the alphabet and with the T9 grouping; the differences were at most 3 points
+(Figure 4).</p>
+<figure>
+<img src="figures/offline_top1.png" alt="Bar chart of top-1 word accuracy by layout and decoder">
+<figcaption><b>Figure 4.</b> Offline top-1 word accuracy by layout and decoder (perfect key presses). ACD: Gong and
+Tarasewich's groupings; even: equal-size alphabetical groups; t9: the phone keypad grouping.</figcaption>
+</figure>
+
+<h3>5.2 Tracking accuracy on a commodity webcam</h3>
+<p><b>Method.</b> The author ran calibration and 9-point validation for both camera channels on a laptop with a
+built-in 1080p webcam (30 fps) and an RTX 5070 Ti laptop GPU, in Brave, sitting about 40 cm from the screen under
+indoor lighting. MediaPipe ran at about 20 fps with about 9 ms inference per frame.</p>
+<p><b>Results.</b> Head pointing with the visible cursor reached 1.35° accuracy and 1.18° precision, passing the
+1.56° threshold. An earlier open-loop version of head validation, with no visible cursor, measured 3.21°: users
+steer the head pointer by watching the cursor, so validation must match how the channel is used when typing. Head
+pointing thus lands in the 1–2° range, close to the crossover points of the model (Figure 3), where the choice of
+key count starts to matter. Gaze reached 1.64° mean accuracy (median 0.94°) and 0.52° precision in its open-loop
+validation, yet it was not reliable enough for dwell typing in the pilot (§5.3): a short validation with the eyes
+held on each dot does not capture everything that typing demands.</p>
+
+<h3>5.3 Pilot study (N = 1, author)</h3>
+<p><b>Method.</b> To test the complete pipeline end to end, the author completed the study protocol as its only
+participant. <i>This pilot is not a user study:</i> the participant designed the system, knows the layouts, and is
+not representative of new users, so the results show feasibility, not population effects. The pilot ran one
+session of the full protocol in the counterbalanced order of participant 1 (mouse, then head, then gaze): each
+channel block starts with a warm-up phrase, and each of its 6 key-count × decoder conditions has one practice and
+two test phrases, followed by the Raw NASA-TLX. The mouse and head blocks were completed (24 test phrases, about
+45 minutes). The gaze block was stopped after its warm-up phrase because gaze pointing was not yet reliable enough
+for dwell typing, so gaze is left for future work. The app's viewing distance was left at its 60 cm default.
+Phrases came from the MacKenzie and Soukoreff set [14]. Entry rate is
+WPM = (|T| − 1)/S × 60/5, where |T| is the length of the final text and S the time from the first to the last
+selection [20]. Errors are the character error rate (CER, minimum string distance divided by the phrase length) and
+the word error rate (WER) of the final text [18]. The key error rate is the share of letter-key selections
+that landed on a different key from the intended letter's key, which isolates pointing errors from decoding errors.
+Top-1 rate is the share of correctly keyed words that the decoder ranked first.</p>
+<div class="tbl">
+<p class="tcap"><b>Table 2.</b> Pilot results (N = 1, the author; one session): means of the two test phrases per
+condition. CER: character error rate of the final text; key err.: letter selections on the wrong key; top-1:
+correctly keyed words that the decoder ranked first; Next/word: <i>Next</i> presses per committed word.</p>
+<table>
+<thead><tr><th>Channel</th><th>Keys</th><th>Decoder</th><th>WPM</th><th>CER %</th><th>Key err. %</th><th>Top-1 %</th><th>Next/word</th></tr></thead>
+<tbody>
+<tr><td>Mouse</td><td>3</td><td>n-gram</td><td>6.0</td><td>0.0</td><td>0.0</td><td>63</td><td>1.64</td></tr>
+<tr><td>Mouse</td><td>3</td><td>LLM</td><td>6.4</td><td>0.0</td><td>0.0</td><td>90</td><td>1.10</td></tr>
+<tr><td>Mouse</td><td>5</td><td>n-gram</td><td>6.2</td><td>0.0</td><td>2.1</td><td>94</td><td>0.63</td></tr>
+<tr><td>Mouse</td><td>5</td><td>LLM</td><td>8.4</td><td>0.0</td><td>0.0</td><td>100</td><td>0.00</td></tr>
+<tr><td>Mouse</td><td>8</td><td>n-gram</td><td>7.4</td><td>0.0</td><td>0.0</td><td>83</td><td>0.75</td></tr>
+<tr><td>Mouse</td><td>8</td><td>LLM</td><td>8.2</td><td>10.6</td><td>2.5</td><td>100</td><td>0.00</td></tr>
+<tr class="sep"><td>Head</td><td>3</td><td>n-gram</td><td><b>7.3</b></td><td>0.0</td><td>0.0</td><td>71</td><td>0.46</td></tr>
+<tr><td>Head</td><td>3</td><td>LLM</td><td><b>7.6</b></td><td>0.0</td><td>0.0</td><td>79</td><td>0.21</td></tr>
+<tr><td>Head</td><td>5</td><td>n-gram</td><td>5.9</td><td>0.0</td><td>0.0</td><td>75</td><td>0.88</td></tr>
+<tr><td>Head</td><td>5</td><td>LLM</td><td>4.6</td><td>0.0</td><td>11.4</td><td>100</td><td>0.00</td></tr>
+<tr><td>Head</td><td>8</td><td>n-gram</td><td>5.9</td><td>0.0</td><td>1.5</td><td>94</td><td>0.06</td></tr>
+<tr><td>Head</td><td>8</td><td>LLM</td><td>6.3</td><td>0.0</td><td>0.0</td><td>94</td><td>0.06</td></tr>
+</tbody>
+</table>
+</div>
+<figure class="wide">
+<img src="figures/pilot_wpm.png" alt="Pilot entry rate by key count for mouse and head pointing, with the n-gram and LLM decoders">
+<figcaption><b>Figure 5.</b> Pilot entry rate (N = 1, the author) by key count, for mouse and head pointing with each
+decoder. Large dots: mean of the two test phrases; small dots: single phrases. With the head, 3 keys were fastest;
+with the mouse, 5 or 8 keys were.</figcaption>
+</figure>
+<p><b>Results.</b> Over the 12 test phrases of each channel, head pointing reached 6.3 WPM (SD 1.4) and the mouse
+7.1 WPM (SD 1.4), so hands-free head pointing kept 88% of the mouse's speed (Table 2, Figure 5). The final text was
+error-free in 23 of the 24 phrases; in the remaining one, a mouse phrase, the participant selected <i>Done</i> two words
+early. Pointing errors were rare: on average 2.1% of letter selections landed on the wrong key with the head and 0.8%
+with the mouse, and most head key errors came from a single 5-key phrase that needed 10 deletions (2.8 WPM).
+<b>Key count.</b> With the head, 3 keys were the fastest layout (7.4 WPM, against 5.3 for 5 keys and 6.1 for 8) and
+produced no key errors; with the mouse, 3 keys were the slowest (6.2 WPM, against 7.3 and 7.8). This is the pattern
+that the model of §4 predicts, since large keys pay off only when pointing is imprecise, but with two phrases per
+condition it is suggestive at best. <b>Decoder.</b> The LLM raised the share of correctly keyed words ranked first
+from 80% to 91% with the head and from 80% to 97% with the mouse, and cut <i>Next</i> presses per word from 0.47 to
+0.09 (head) and from 1.01 to 0.37 (mouse). It raised the mouse's entry rate from 6.6 to 7.7 WPM; with the head, both
+decoders were close (n-gram 6.4, LLM 6.2 WPM) because the slow 5-key phrase fell in an LLM condition. No LLM trial
+fell back to the n-gram ranking.
+<span id="pilot-tlx"></span></p>
+<h3>5.4 Planned user study</h3>
+<p>The prototype is ready for the full study. It is a 2 (channel: head, mouse) × 3 (keys: 3, 5, 8) × 2
+(decoder: n-gram, LLM) within-subjects design with 12 participants, each attending two sessions 1–7 days apart; the
+harness already supports gaze as a third channel, which will be added once it supports reliable dwell typing.
+Channel order is counterbalanced [19]; key count and decoder orders are balanced within each channel block, and
+session 2 mirrors session 1. Each condition has one practice and two test phrases (38 trials and, judging by the
+pilot, about 45 minutes of typing per session). Dependent measures are WPM, CER, WER, selection errors,
+<i>Next</i> presses, tracking loss and Raw TLX. The analysis fits linear mixed models with crossed random effects for
+participant and phrase, and fits the entry-rate model of §4 to the measured data, testing it on held-out participants.
+Pre-registered exclusions remove practice, skipped and paused trials, attempts interrupted by recalibration, and LLM
+trials in which the decoder fell back to the n-gram ranking. The study needs ethics review before recruiting.</p>
+
+<h2>6 Discussion</h2>
+<p><b>What the evidence supports.</b> The offline simulation shows that a small local LLM removes most of the
+ambiguity of a 3-key keyboard, and the pointing model shows why this matters: at the 1–2° accuracy that we measured
+on a commodity webcam, the advantage of large targets is real, and a better decoder lowers the pointing error at which
+fewer keys pay off. The pilot shows that the whole pipeline works with real hands-free input: with head pointing
+on a laptop webcam, the author typed 24 phrases with error-free final text at 6.3 WPM (7.4 WPM on 3 keys), and
+the LLM removed most <i>Next</i> presses. Its key-count pattern (3 keys fastest with the head, slowest with the
+mouse) agrees with the model, which is encouraging but needs the full study to confirm.</p>
+<p><b>Gaze.</b> Webcam gaze passed its validation but was not reliable enough for dwell typing in the pilot.
+Making it usable is the main open engineering task. Webcam gaze is also the channel with the largest pointing error,
+which is where the model predicts that few large keys and a strong decoder help most.</p>
+<p><b>Limitations.</b> The pilot has one participant, who is also the designer and an expert with the layouts; it
+ran one session, two of the three channels and two test phrases per condition, so its differences between
+conditions are not reliable; and the tracking measurements come from one laptop, camera and lighting condition. The offline results assume perfect key presses and correct history, so they bound what the
+decoders can do rather than predict real use. Typing is limited to words in the 50,000-word lexicon, and FewKey does
+not yet support punctuation, numbers or out-of-vocabulary words; a spelling mode would be needed for names.
+The gaze channel needs an internet connection the first time it loads, because WebEyeTrack fetches MediaPipe's
+WebAssembly runtime from a CDN.</p>
+<p><b>Future work.</b> The next steps are making the gaze channel reliable for dwell typing and running the
+12-participant study (§5.4), followed by fitting the entry-rate model to real data, so that a designer can choose the key count for a given tracker. Other directions are adaptive dwell
+times [15], sentence-level LLM decoding that can revise earlier words [11], and evaluating with users with motor
+impairments, who are the people this work is meant to help.</p>
+
+<h2>7 Conclusion</h2>
+<p>FewKey makes hands-free typing with a webcam practical by trading target count for decoding: a few large keys that
+an imprecise pointer can hit reliably, and a local language model that recovers the intended word. Offline, the LLM
+decoder cuts 3-key word errors from 27% to 12%, and a pointing model predicts that the LLM makes 3 keys the best choice
+once pointing error exceeds about 1.4°, which is the range that commodity webcams reach. In a first pilot, webcam
+head pointing reached 6.3 WPM with error-free text, and 7.4 WPM on 3 keys. The open-source prototype
+and study harness are available at <code>github.com/Kelin-patel/fewkey</code>.</p>
+
+<h2>References</h2>
+<ol class="refs">
+  <li>Loubna Ben Allal et al. 2025. SmolLM2: When Smol Goes Big — Data-Centric Training of a Small Language Model.
+    arXiv:2502.02737.</li>
+  <li>Thorsten Brants, Ashok C. Popat, Peng Xu, Franz J. Och and Jeffrey Dean. 2007. Large Language Models in Machine
+    Translation. In <i>Proc. EMNLP-CoNLL 2007</i>, 858–867.</li>
+  <li>Géry Casiez, Nicolas Roussel and Daniel Vogel. 2012. 1€ Filter: A Simple Speed-Based Low-Pass Filter for Noisy
+    Input in Interactive Systems. In <i>Proc. CHI 2012</i>, 2527–2530.</li>
+  <li>Eduardo Davalos et al. 2025. WebEyeTrack: Scalable Eye-Tracking for the Browser via On-Device Few-Shot
+    Personalization. arXiv:2508.19544.</li>
+  <li>Paul M. Fitts. 1954. The Information Capacity of the Human Motor System in Controlling the Amplitude of
+    Movement. <i>Journal of Experimental Psychology</i> 47, 6, 381–391.</li>
+  <li>Jun Gong and Peter Tarasewich. 2005. Alphabetically Constrained Keypad Designs for Text Entry on Mobile
+    Devices. In <i>Proc. CHI 2005</i>, 211–220.</li>
+  <li>Jun Gong, Peter Tarasewich and I. Scott MacKenzie. 2008. Improved Word List Ordering for Text Entry on
+    Ambiguous Keypads. In <i>Proc. NordiCHI 2008</i>, 152–161.</li>
+  <li>Sandra G. Hart. 2006. NASA-Task Load Index (NASA-TLX); 20 Years Later. In <i>Proc. Human Factors and Ergonomics
+    Society Annual Meeting</i> 50, 9, 904–908.</li>
+  <li>HiFiGaze: Improving Eye Tracking Accuracy Using Screen Content Knowledge. 2026. In <i>Proc. CHI 2026</i>.</li>
+  <li>Yury Kartynnik, Artsiom Ablavatski, Ivan Grishchenko and Matthias Grundmann. 2019. Real-time Facial Surface
+    Geometry from Monocular Video on Mobile GPUs. In <i>CVPR Workshop on Computer Vision for AR/VR</i>.</li>
+  <li>Kimura. 2026. 3-Key-Input. arXiv:2606.11642 (preprint).</li>
+  <li>Li et al. 2026. KeySense: LLM-Powered Hands-Down, Ten-Finger Typing on Commodity Touchscreens.</li>
+  <li>Ma et al. 2025. LLM Powered Text Entry Decoding and Flexible Typing on Smartphones. In <i>Proc. CHI 2025</i>.</li>
+  <li>I. Scott MacKenzie and R. William Soukoreff. 2003. Phrase Sets for Evaluating Text Entry Techniques. In
+    <i>CHI 2003 Extended Abstracts</i>, 754–755.</li>
+  <li>Päivi Majaranta, Ulla-Kaija Ahola and Oleg Špakov. 2009. Fast Gaze Typing with an Adjustable Dwell Time. In
+    <i>Proc. CHI 2009</i>, 357–360.</li>
+  <li>Peter Norvig. 2009. Natural Language Corpus Data. In <i>Beautiful Data</i>, O'Reilly, 219–242.</li>
+  <li>OptiKey: open-source assistive on-screen keyboard. https://github.com/OptiKey/OptiKey.</li>
+  <li>R. William Soukoreff and I. Scott MacKenzie. 2003. Metrics for Text Entry Research: An Evaluation of MSD and
+    KSPC, and a New Unified Error Metric. In <i>Proc. CHI 2003</i>, 113–120.</li>
+  <li>E. J. Williams. 1949. Experimental Designs Balanced for the Estimation of Residual Effects of Treatments.
+    <i>Australian Journal of Scientific Research</i> 2, 3, 149–168.</li>
+  <li>Jacob O. Wobbrock. 2007. Measures of Text Entry Performance. In <i>Text Entry Systems: Mobility,
+    Accessibility, Universality</i>, I. S. MacKenzie and K. Tanaka-Ishii (Eds.). Morgan Kaufmann, 47–74.</li>
+</ol>
+</main>
+</body>
+</html>

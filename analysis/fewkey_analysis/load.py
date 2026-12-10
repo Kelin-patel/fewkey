@@ -60,6 +60,13 @@ from .metrics import EXTRA_FIELDS, TRIAL_METRIC_FIELDS, compute_trial_metrics, s
 MAX_TRACKING_LOSS = 0.30
 
 
+def _flag(t: pd.DataFrame, column: str) -> pd.Series:
+    """A boolean column of `t`, all False when it is absent (frames built before the column existed)."""
+    if column not in t:
+        return pd.Series(False, index=t.index)
+    return t[column].fillna(False).astype(bool)
+
+
 @dataclass(frozen=True)
 class ExclusionRule:
     """One pre-registered trial exclusion (STUDY_PROTOCOL §7)."""
@@ -75,7 +82,18 @@ class ExclusionRule:
 # Every trial exclusion, in the order they are checked: a trial's `exclusionReason` is the first
 # rule that applies to it (and is not waived), `exclusionFlags` lists every rule that applies.
 EXCLUSION_RULES: tuple[ExclusionRule, ...] = (
-    ExclusionRule("test mode", "the session ran in test or autopilot mode", lambda t: t["testMode"]),
+    ExclusionRule(
+        "test mode",
+        "the session ran in test or autopilot mode (other than a reduced-protocol pilot, below)",
+        lambda t: t["testMode"] & ~_flag(t, "reducedPilot"),
+    ),
+    ExclusionRule(
+        "reduced protocol",
+        "a pilot session with real input on the reduced protocol (one test phrase per condition, no practice); "
+        "waive it to analyse a pilot",
+        lambda t: _flag(t, "reducedPilot"),
+        waivable=True,
+    ),
     ExclusionRule("practice", "practice and warm-up phrases", lambda t: t["practice"]),
     ExclusionRule("skipped", "the experimenter skipped the phrase (`skip_trial`)", lambda t: t["skipped"]),
     ExclusionRule(
@@ -201,6 +219,17 @@ def _truthy_setting(settings: dict, *keys: str) -> bool:
     return any(settings.get(k) not in (None, False, 0, "", "off", "false") for k in keys)
 
 
+def _is_reduced_pilot(test_mode: object) -> bool:
+    """True for a `settings.testMode` record (setup.ts testModeRecord) of a real-input pilot: the reduced
+    protocol only, with no autopilot and no mouse standing in for the camera channels."""
+    return (
+        isinstance(test_mode, dict)
+        and bool(test_mode.get("reducedProtocol"))
+        and not test_mode.get("autopilot")
+        and not test_mode.get("mouseForAllChannels")
+    )
+
+
 @dataclass
 class _SessionParse:
     meta: dict
@@ -243,6 +272,7 @@ def _parse_session(upload: _Upload) -> _SessionParse:
         "pxPerCm": display.get("pxPerCm"),
         "viewingDistanceCm": display.get("viewingDistanceCm"),
         "testMode": _truthy_setting(settings, "testMode", "autopilot"),
+        "reducedPilot": _is_reduced_pilot(settings.get("testMode")) and not _truthy_setting(settings, "autopilot"),
         "synthetic": bool(settings.get("synthetic", False)),
         "plannedTrials": sum(len(c.get("trials", [])) for b in (payload.get("plan") or {}).get("blocks", []) for c in b.get("conditions", [])),
         "startedTrials": len({(e.get("trial") or {}).get("index") for e in events if e.get("type") == "trial_start"}),
@@ -473,6 +503,7 @@ def _trial_row(
         "decoderLabel": payload_like.get("decoderLabel"),
         "source": source,
         "testMode": bool(meta.get("testMode")) or bool(payload_like.get("testMode")),
+        "reducedPilot": bool(meta.get("reducedPilot")) or _is_reduced_pilot(payload_like.get("testMode")),
         "viewportW": viewport[0],
         "viewportH": viewport[1],
         "pxPerCm": display.px_per_cm,
@@ -755,7 +786,13 @@ def analysis_tlx(data: StudyData) -> pd.DataFrame:
         return data.tlx
     keep = set(analysis_trials(data)["participant"])
     sessions = data.sessions
-    test = set(sessions.loc[sessions["testMode"].fillna(False).astype(bool), "sessionId"]) if "testMode" in sessions else set()
+    if "testMode" in sessions:
+        is_test = sessions["testMode"].fillna(False).astype(bool)
+        if "reduced protocol" in data.waived and "reducedPilot" in sessions:
+            is_test &= ~sessions["reducedPilot"].fillna(False).astype(bool)
+        test = set(sessions.loc[is_test, "sessionId"])
+    else:
+        test = set()
     return data.tlx[data.tlx["participant"].isin(keep) & ~data.tlx["sessionId"].isin(test)].copy()
 
 
@@ -763,7 +800,7 @@ def analysis_tlx(data: StudyData) -> pd.DataFrame:
 EXPORT_COLUMNS = (
     "participant", "participantNumber", "session", "sessionId", "blockIndex", "conditionIndex",
     "trialIndex", "attempt", "practice", "phrase", "channel", "keys", "decoder", "layoutId", "decoderLabel",
-    "source", "testMode", "included", "exclusionReason", "exclusionFlags", "skipped", "recalibrated",
+    "source", "testMode", "reducedPilot", "included", "exclusionReason", "exclusionFlags", "skipped", "recalibrated",
     "completed", "paused", "pauses", "pausedMs", "pauseReasons",
     *TRIAL_METRIC_FIELDS, *EXTRA_FIELDS, "logWpm", "nextsPerWord", "abortedPerChar",
     "reentriesPerSelection", "trackingLostFrac", "phraseWords", "phraseChars", "msdCount", "msdN",

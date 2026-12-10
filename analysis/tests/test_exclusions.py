@@ -213,9 +213,9 @@ def test_ngram_trials_with_fallbacks_are_not_excluded():
 
 
 def test_exclusion_rules_are_one_documented_structure():
-    assert EXCLUSION_REASONS == ("test mode", "practice", "skipped", "recalibrated", "incomplete", "paused",
+    assert EXCLUSION_REASONS == ("test mode", "reduced protocol", "practice", "skipped", "recalibrated", "incomplete", "paused",
                                  "decoder_fallback", "tracking loss > 30%", "no entry")  # fmt: skip
-    assert WAIVABLE_REASONS == ("paused", "decoder_fallback")
+    assert WAIVABLE_REASONS == ("reduced protocol", "paused", "decoder_fallback")
     assert all(r.description for r in EXCLUSION_RULES)
     assert waived_rules(["decoder_fallback", "paused"]) == ("paused", "decoder_fallback")
     assert waived_rules("paused") == ("paused",)

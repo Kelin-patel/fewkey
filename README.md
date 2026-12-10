@@ -8,7 +8,7 @@ keys** and passes the resulting ambiguity to a decoder. The decoder is either a 
 local **LLM** that picks the most probable word for the ambiguous key sequence, given the sentence so far.
 
 The repository contains:
-- the full interactive system;
+- the full interactive system (head and mouse pointing; webcam gaze is experimental, see Status);
 - a within-subjects **study harness**: 3 channels × 3 key counts × 2 decoders × 2 sessions, with Williams
   counterbalancing, logging and NASA-TLX;
 - offline decoder simulations;
@@ -220,9 +220,18 @@ skipped until `npm run ambiguity` has written `analysis/out/ambiguity.csv`.
 
 ## Status
 
-The system, the study harness and the analysis are complete and tested with the mouse, the autopilot and synthetic
-data. What remains before data collection (webcam pilot, 1€ and dwell tuning, the IRB check) is listed in
-`docs/PROGRESS.md`; `docs/STUDY_PROTOCOL.md` §9 has the pilot checklist.
+The system, the study harness and the analysis are complete and tested with the mouse, the autopilot, synthetic
+data and a webcam pilot.
+
+- **Head pointing works end to end.** In a one-session pilot by the author (N = 1, so a feasibility check rather
+  than a user study), head pointing reached 6.3 WPM over 24 test phrases with error-free final text, 88% of the
+  mouse's speed, and 3 keys were its fastest layout (7.4 WPM). Validation accuracy was 1.35°.
+- **Eye gaze is experimental.** The WebEyeTrack channel is implemented and passes validation, but it is not yet
+  reliable enough for dwell typing, so the pilot skipped the gaze block. Making it usable is the next step.
+
+The course report, with the pilot results, is in `paper/` (`FewKey_report.pdf`). What remains before the full study
+(gaze, 1€ and dwell tuning, the IRB check) is listed in `docs/PROGRESS.md`; `docs/STUDY_PROTOCOL.md` §9 has the pilot
+checklist.
 
 ## Practical notes
 
