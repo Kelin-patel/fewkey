@@ -53,6 +53,66 @@ study measures what happens once real pointing errors and dwell time are added.
 | `data/raw/` | Source data (Norvig n-gram counts, MacKenzie & Soukoreff phrases). Gitignored; see Setup |
 | `data/logs/` | Participant logs written by the server. Gitignored |
 
+## Code structure
+
+A key press travels through the code in this order:
+
+```
+camera frame ─► input/ (HeadSource | GazeSource | MouseSource) ─► 1€ filter ─► PointerSample
+PointerSample ─► dwell/DwellEngine ─► key id ─► keyboard/Composer ─► decoder/ (n-gram | LLM) ─► candidates
+candidates ─► keyboard/TextPanel (Accept / Next / Delete) ─► committed text ─► study/logger ─► server /api/logs
+```
+
+### `web/src/`: the browser app (TypeScript + React)
+
+| Folder | What it does | Key files |
+|---|---|---|
+| `core/` | Shared types and contracts used by every module; settings; unit conversions (px ↔ cm ↔ degrees of visual angle) | `types.ts` (`PointerSource`, `Decoder`, log payloads), `settings.ts`, `units.ts` |
+| `input/` | **Pointing channels.** Each source turns the camera or mouse into a filtered screen point at 60 Hz | `MouseSource.ts`; `HeadSource.ts` + `headPose.ts` (MediaPipe Face Landmarker → yaw/pitch) + `headPointer.ts` (affine map to the screen); `GazeSource.ts`; `oneEuro.ts` (1€ filter); `camera.ts` (one shared webcam stream) |
+| `input/gaze/` | WebEyeTrack gaze estimation in a Web Worker, so the UI thread stays smooth | `wet.worker.ts`, `wetCore.ts`, `gazePointer.ts`, `importScriptsShim.ts` |
+| `input/calibration/` | 9-point calibration and validation screens (accuracy and precision in degrees) | `CalibrationScreen.tsx`, `ValidationScreen.tsx`, `../calibrationMath.ts` (least-squares fit) |
+| `dwell/` | **Dwell selection:** lock-on, 800 ms dwell, a grace period for brief slips, hysteresis, refractory time; the on-screen cursor and the click sounds | `DwellEngine.ts`, `PointerCursor.tsx`, `sounds.ts` |
+| `keyboard/` | **The keyboard:** the 3/5/8-key letter-group layouts, key geometry, the composer that turns key presses into a key-code sequence and commits words | `layouts.ts` (ACD groupings), `geometry.ts`, `Composer.ts`, `KeyboardView.tsx`, `TextPanel.tsx` |
+| `decoder/` | **Decoders:** turn an ambiguous key sequence into ranked words | `keymap.ts` (letter → key), `trie.ts` (all dictionary words matching a key sequence), `ngram.ts` + `NgramDecoder.ts` (bigram baseline), `LLMDecoder.ts` + `scorerClient.ts` (LLM rescoring through the server, cache, prefetch, n-gram fallback), `createDecoder.ts` |
+| `study/` | **Study harness:** counterbalancing, phrase sampling, the session state machine, logging, metrics, NASA-TLX | `protocol.ts` (conditions and trial plan), `latinSquare.ts`, `phrases.ts`, `rng.ts`, `logger.ts`, `metrics.ts` (WPM, CER, WER), `tlx.ts`, `StudyRunner.tsx` |
+| `study/runner/` | The session flow: setup → channel calibration → condition intro → trials → TLX → break; pause handling and tracking-loss watchdog | `session.ts`, `flow.ts`, `steps.ts`, `channelSetup.ts`, `watchdog.ts`, `hotkeys.ts` |
+| `study/screens/` | React screens for each study step | `SetupScreen.tsx`, `TrialScreen.tsx`, `TlxScreen.tsx`, `PauseMenu.tsx`, `SummaryScreen.tsx` |
+| `app/` | App shell: router, home page, free typing, channel check, settings (credit-card display calibration), data export | `App.tsx`, `router.ts`, `TypingSurface.tsx`, `free/`, `check/`, `settings/`, `data/` |
+| `dev/` | Developer playground with a fake decoder | `Playground.tsx` |
+
+`web/tools/` holds Node scripts: `build-data.ts` (builds the 50k-word lexicon and the phrase set), `simulate.ts`
+(offline decoder replay) and `ambiguity.ts` (layout ambiguity metrics). `web/public/` holds the generated data, the
+MediaPipe face model and the WebEyeTrack weights. `web/public/camtest.html` and `web/diag/apptest.html` are camera
+diagnostic pages.
+
+Each module has its tests beside it (`*.test.ts`, run with vitest).
+
+### `server/`: the LLM decoder and log server (Python)
+
+| File | What it does |
+|---|---|
+| `fewkey_server/app.py` | FastAPI routes: `/api/health`, `/api/score` (rank candidate words), `/api/logs` (save and list participant logs) |
+| `fewkey_server/scorer.py` | Loads SmolLM2-1.7B on the GPU and scores all candidates in one packed forward pass with a tree attention mask (≈36 ms for 200 candidates) |
+| `fewkey_server/formatting.py` | Turns the sentence so far plus a candidate word into model input |
+| `fewkey_server/logs.py` | Safe log storage under `data/logs/<participant>/S<session>/` |
+| `fewkey_server/config.py`, `interface.py` | Settings (model, device, port) and request/response schemas |
+| `bench/` | Latency and accuracy benchmark used to choose the model |
+
+### `analysis/`: the statistics (Python)
+
+| File | What it does |
+|---|---|
+| `fewkey_analysis/load.py` | Reads the JSON logs into tables and applies the exclusion rules |
+| `fewkey_analysis/metrics.py` | Recomputes every per-trial metric from raw events (cross-checks the app) |
+| `fewkey_analysis/stats.py` | Linear mixed models with participant and phrase random effects |
+| `fewkey_analysis/model.py` | The entry-rate model: typing speed from key size, pointing error and decoder ambiguity |
+| `fewkey_analysis/pointing.py` | Theoretical hit-probability model for the target-count "sweet spot" |
+| `fewkey_analysis/offline.py`, `design.py` | Offline simulation results and layout ambiguity metrics |
+| `fewkey_analysis/plots.py`, `report.py`, `markdown.py` | Figures and the Markdown report |
+| `fewkey_analysis/synth.py`, `synth_trial.py` | Synthetic participants for testing the pipeline |
+
+`paper/` holds the course report (`FewKey_report.pdf`) and its source.
+
 ## Setup
 
 Requirements:
